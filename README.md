@@ -353,13 +353,15 @@ uv run alembic upgrade head
 # 3. 按抗癌药白名单导入 数据信息源汇总.xlsx 至数据源注册表
 uv run python -m src.cli seed-sources --file 数据信息源汇总.xlsx
 
-# 4. 首次同步近 90 天肿瘤临床试验增量数据
+# 4. 首次同步近 90 天肿瘤临床试验增量数据（或直接运行一键聚合 sync daily）
 uv run python -m src.cli sync clinical-trials --days 90
 
-# 4.1 同步 AIDD 前沿文献 (17 路 RSS/RDF)、Open Targets 靶点与 A 股巨潮公告
-uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.0
-uv run python -m src.cli sync opentargets --limit 50 --delay 0.2
-uv run python -m src.cli sync cninfo --from 2026-01-01 --to 2026-04-30
+# 4.1 一键同步全部在线高频信源（含临床试验/openFDA/SEC/HKEX/巨潮/药企RSS/AIDD文献/Open Targets）
+uv run python -m src.cli sync daily --days 14
+# 也可按需单跑 AIDD 文献、Open Targets 与巨潮公告：
+# uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.0
+# uv run python -m src.cli sync opentargets --limit 50 --delay 0.2
+# uv run python -m src.cli sync cninfo --from 2026-01-01 --to 2026-04-30
 
 # 5. 启动前后端开发服务 (backend/ 与 frontend/ 分终端运行)
 cd backend && uv run uvicorn src.main:app --reload --port 8000

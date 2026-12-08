@@ -1,4 +1,7 @@
 import asyncio
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -1137,6 +1140,290 @@ def sync_ttd(
 ) -> None:
     """Import TTD target development stages, drug counts, and indications from flat file."""
     raise typer.Exit(asyncio.run(_run_ttd(file, create_missing)))
+
+
+DAILY_SYNC_STEPS: tuple[str, ...] = (
+    "clinical-trials",
+    "extract-drugs",
+    "openfda",
+    "sec-edgar",
+    "hkexnews",
+    "cninfo",
+    "pharma-news",
+    "rss-all",
+    "aidd-papers",
+    "opentargets",
+)
+
+DailyStepRunner = Callable[[httpx.AsyncClient], Awaitable[tuple[str, str]]]
+
+
+@dataclass(slots=True)
+class DailyStepResult:
+    """Execution outcome for a single step in `sync daily`."""
+
+    name: str
+    status: str
+    elapsed_s: float
+    detail: str
+
+
+def resolve_daily_steps(
+    *,
+    only: list[str] | None = None,
+    skip: list[str] | None = None,
+) -> list[str]:
+    """Validate and resolve ordered `sync daily` step names."""
+    valid = set(DAILY_SYNC_STEPS)
+    if only:
+        unknown = [s for s in only if s not in valid]
+        if unknown:
+            raise typer.BadParameter(
+                f"Unknown step(s) in --only: {', '.join(unknown)}. "
+                f"Valid: {', '.join(DAILY_SYNC_STEPS)}"
+            )
+    if skip:
+        unknown = [s for s in skip if s not in valid]
+        if unknown:
+            raise typer.BadParameter(
+                f"Unknown step(s) in --skip: {', '.join(unknown)}. "
+                f"Valid: {', '.join(DAILY_SYNC_STEPS)}"
+            )
+
+    only_set = set(only) if only else valid
+    skip_set = set(skip) if skip else set()
+    return [step for step in DAILY_SYNC_STEPS if step in only_set and step not in skip_set]
+
+
+def _status_label(status: SyncStatus | str) -> str:
+    if status == SyncStatus.SUCCESS or str(status) == "OK":
+        return "OK"
+    if status == SyncStatus.PARTIAL:
+        return "PARTIAL"
+    return "FAILED"
+
+
+def _build_default_daily_runners(
+    *,
+    days: int | None,
+    aidd_min_score: int,
+    opentargets_limit: int,
+) -> dict[str, DailyStepRunner]:
+    async def _step_clinical_trials(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_clinical_trials_sync(
+            SessionFactory, client, days=days, progress=typer.echo
+        )
+        return _status_label(s.status), (
+            f"fetched={s.fetched} inserted={s.inserted} updated={s.updated} events={s.events}"
+        )
+
+    async def _step_extract_drugs(_client: httpx.AsyncClient) -> tuple[str, str]:
+        async with SessionFactory() as session:
+            stats = await extract_entities_from_trials(session)
+        return "OK", (
+            f"trials={stats.trials_processed} drugs_created={stats.drugs_created} "
+            f"aliases={stats.aliases_created}"
+        )
+
+    async def _step_openfda(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_openfda_sync(
+            SessionFactory, client, days=days, progress=typer.echo
+        )
+        return _status_label(s.status), (
+            f"fetched={s.fetched} inserted={s.inserted} events={s.events}"
+        )
+
+    async def _step_sec_edgar(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_sec_edgar_sync(
+            SessionFactory, client, days=days, progress=typer.echo
+        )
+        return _status_label(s.status), (
+            f"ciks={s.ciks_checked} inserted={s.filings_inserted} events={s.events_generated}"
+        )
+
+    async def _step_hkexnews(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_hkexnews_sync(
+            SessionFactory, client, days=days, progress=typer.echo
+        )
+        return _status_label(s.status), (
+            f"companies={s.companies_checked} inserted={s.filings_inserted} "
+            f"events={s.events_generated}"
+        )
+
+    async def _step_cninfo(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_cninfo_sync(
+            SessionFactory, client, days=days, progress=typer.echo
+        )
+        return _status_label(s.status), (
+            f"companies={s.companies_checked} inserted={s.filings_inserted} "
+            f"events={s.events_generated}"
+        )
+
+    async def _step_pharma_news(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_pharma_news_sync(SessionFactory, client, progress=typer.echo)
+        return _status_label(s.status), (
+            f"companies={s.companies_checked} created={s.created} skipped={s.skipped}"
+        )
+
+    async def _step_rss_all(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_rss_batch_sync(SessionFactory, client, progress=typer.echo)
+        if s.feeds_attempted > 0 and s.feeds_succeeded == 0:
+            st = "FAILED"
+        elif s.feeds_failed > 0:
+            st = "PARTIAL"
+        else:
+            st = "OK"
+        return st, (
+            f"feeds={s.feeds_succeeded}/{s.feeds_attempted} "
+            f"created={s.total_created} skipped={s.total_skipped}"
+        )
+
+    async def _step_aidd_papers(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_aidd_papers_sync(
+            SessionFactory,
+            client,
+            min_score=aidd_min_score,
+            progress=typer.echo,
+        )
+        return _status_label(s.status), (
+            f"feeds={s.feeds_succeeded}/{s.feeds_attempted} "
+            f"inserted={s.total_inserted} events={s.events_created}"
+        )
+
+    async def _step_opentargets(client: httpx.AsyncClient) -> tuple[str, str]:
+        s = await run_opentargets_sync(
+            SessionFactory,
+            client,
+            limit=opentargets_limit,
+            progress=typer.echo,
+        )
+        return _status_label(s.status), (
+            f"checked={s.targets_checked} updated={s.targets_updated} failed={s.targets_failed}"
+        )
+
+    return {
+        "clinical-trials": _step_clinical_trials,
+        "extract-drugs": _step_extract_drugs,
+        "openfda": _step_openfda,
+        "sec-edgar": _step_sec_edgar,
+        "hkexnews": _step_hkexnews,
+        "cninfo": _step_cninfo,
+        "pharma-news": _step_pharma_news,
+        "rss-all": _step_rss_all,
+        "aidd-papers": _step_aidd_papers,
+        "opentargets": _step_opentargets,
+    }
+
+
+async def run_daily_sync(
+    *,
+    days: int | None = 14,
+    only: list[str] | None = None,
+    skip: list[str] | None = None,
+    aidd_min_score: int = 35,
+    opentargets_limit: int = 20,
+    step_runners: dict[str, DailyStepRunner] | None = None,
+    client: httpx.AsyncClient | None = None,
+    dispose_engine: bool = True,
+) -> tuple[int, list[DailyStepResult]]:
+    """Execute daily online ingestion steps with fault isolation and print summary."""
+    selected = resolve_daily_steps(only=only, skip=skip)
+    if not selected:
+        typer.echo("No daily sync steps selected.")
+        return 0, []
+
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    runners = step_runners or _build_default_daily_runners(
+        days=days,
+        aidd_min_score=aidd_min_score,
+        opentargets_limit=opentargets_limit,
+    )
+    results: list[DailyStepResult] = []
+
+    async def _execute_with(http_client: httpx.AsyncClient) -> None:
+        for idx, step_name in enumerate(selected, start=1):
+            typer.echo(f"\n==> [{idx}/{len(selected)}] sync {step_name}")
+            t0 = time.monotonic()
+            runner = runners[step_name]
+            try:
+                status, detail = await runner(http_client)
+            except Exception as exc:
+                status = "FAILED"
+                detail = f"{type(exc).__name__}: {exc}"
+                typer.echo(f"[ERROR] {step_name}: {detail}", err=True)
+            elapsed = time.monotonic() - t0
+            results.append(
+                DailyStepResult(
+                    name=step_name,
+                    status=status,
+                    elapsed_s=elapsed,
+                    detail=detail,
+                )
+            )
+
+    try:
+        if client is not None:
+            await _execute_with(client)
+        else:
+            async with _make_client() as owned_client:
+                await _execute_with(owned_client)
+    finally:
+        if dispose_engine:
+            await engine.dispose()
+
+    typer.echo("\n=== Daily Sync Summary ===")
+    typer.echo(f"{'step':<18} {'status':<8} {'elapsed':>7}  detail")
+    for res in results:
+        typer.echo(f"{res.name:<18} {res.status:<8} {res.elapsed_s:>6.1f}s  {res.detail}")
+
+    all_failed = bool(results) and all(res.status == "FAILED" for res in results)
+    return (1 if all_failed else 0), results
+
+
+@sync_app.command("daily")
+def sync_daily(
+    days: Annotated[
+        int | None,
+        typer.Option("--days", min=1, help="Lookback window days for windowed sources."),
+    ] = 14,
+    only: Annotated[
+        list[str] | None,
+        typer.Option("--only", help="Run only specified step(s), repeatable."),
+    ] = None,
+    skip: Annotated[
+        list[str] | None,
+        typer.Option("--skip", help="Skip specified step(s), repeatable."),
+    ] = None,
+    aidd_min_score: Annotated[
+        int,
+        typer.Option("--aidd-min-score", min=0, max=100, help="Min AIDD relevance score."),
+    ] = 35,
+    opentargets_limit: Annotated[
+        int,
+        typer.Option("--opentargets-limit", min=1, max=500, help="Max Open Targets batch size."),
+    ] = 20,
+    list_steps: Annotated[
+        bool,
+        typer.Option("--list-steps", help="Print ordered daily sync steps and exit."),
+    ] = False,
+) -> None:
+    """Run all daily online ingestion steps in sequence with fault isolation."""
+    selected = resolve_daily_steps(only=only, skip=skip)
+    if list_steps:
+        for idx, step_name in enumerate(selected, start=1):
+            typer.echo(f"{idx:>2}. {step_name}")
+        return
+
+    exit_code, _ = asyncio.run(
+        run_daily_sync(
+            days=days,
+            only=only,
+            skip=skip,
+            aidd_min_score=aidd_min_score,
+            opentargets_limit=opentargets_limit,
+        )
+    )
+    raise typer.Exit(exit_code)
 
 
 async def _run_enrich_llm(limit: int, force: bool) -> None:

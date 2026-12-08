@@ -81,7 +81,21 @@ uv run python -m src.cli sync openfda --days 365
 uv run python -m src.cli sync pubmed --limit 50
 ```
 
-### 2.2 日常增量追新、断点续传与分阶段回填
+### 2.2 一键日常追新（`sync daily`）与断点续传
+
+日常追新直接运行一条 **`sync daily`** 命令即可按顺序跑完全部在线高频信源（`clinical-trials` → `extract-drugs` → `openfda` → `sec-edgar` → `hkexnews` → `cninfo` → `pharma-news` → `rss-all` → `aidd-papers` → `opentargets`）。单个数据源偶发超时或限流不会中断后续信源，并在结束时打印完整汇总表：
+
+```powershell
+# 一键同步全部在线高频信源（默认近 14 天窗口 + AIDD 文献 + Open Targets 增量）
+uv run python -m src.cli sync daily
+
+# 查看执行步骤清单 / 仅运行或跳过指定步骤：
+uv run python -m src.cli sync daily --list-steps
+uv run python -m src.cli sync daily --only cninfo --only aidd-papers --only opentargets
+uv run python -m src.cli sync daily --skip clinical-trials --skip extract-drugs --days 30
+```
+
+如需单独按源补录或中断续传（`clinical-trials` 等大表历史切片）：
 
 ```powershell
 # 日常增量（不传参数：自动读取上次成功水位线并回叠 2 天防漏）
@@ -248,13 +262,7 @@ NCBI 官方对无 API Key 的请求限制为 3 次/秒。系统内置指数退�
 ```bat
 @echo off
 cd /d C:\Users\wujun\Documents\projects\pharm_intelligence\backend
-uv run python -m src.cli sync clinical-trials
-uv run python -m src.cli sync extract-drugs
-uv run python -m src.cli sync openfda
-uv run python -m src.cli sync sec-edgar --days 14
-uv run python -m src.cli sync hkexnews --days 14
-uv run python -m src.cli sync cninfo --days 14
-uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.5
+uv run python -m src.cli sync daily --days 14
 uv run python -m src.cli report weekly --days 7
 ```
 
