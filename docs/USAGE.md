@@ -1,6 +1,6 @@
 # PharmRadar（药研雷达）使用手册
 
-> 本手册面向开发者与日常情报运营人员，完整涵盖 **环境配置、多源增量/断点采集 CLI、LLM 研判配置、六大中文看板操作、数据导出以及 REST API 速查**。
+> 本手册面向开发者与日常情报运营人员，完整涵盖 **前后端环境配置、多源增量/断点采集 CLI、AIDD 文献与靶点成药性富集、LLM 研判配置、工作台页面操作、数据导出以及 REST API 速查**。
 
 ---
 
@@ -8,20 +8,26 @@
 
 ### 1.1 同步依赖与初始化数据库
 
-确保已安装 Python `>=3.11` 与 `uv`（包管理器），在项目根目录执行：
+确保已安装 Python `>=3.11`、`uv`（包管理器）及 Node.js / `npm`（前端工作台）。所有后端 CLI 命令均在 `backend/` 目录下执行：
 
 ```powershell
-# 1. 安装所有依赖并自动生成 .venv
+cd backend
+
+# 1. 安装所有后端依赖并自动生成 .venv
 uv sync
 
 # 2. 复制环境变量模板（若尚未创建 .env）
 Copy-Item config\.env.example .env
 
-# 3. 执行数据库迁移（创建全部 19 张核心表与 3 张 SQLite FTS5 全文索引）
+# 3. 执行数据库迁移（创建全部核心表与 SQLite FTS5 全文索引）
 uv run alembic upgrade head
 
 # 4. 导入精选抗癌药白名单数据源（37 个精选库/监管源/公众号）
 uv run python -m src.cli seed-sources --file 数据信息源汇总.xlsx
+
+# 5. 安装前端依赖（在 frontend/ 目录）
+cd ..\frontend
+npm install
 ```
 
 ### 1.2 `.env` 环境变量详解
@@ -93,9 +99,9 @@ uv run python -m src.cli sync clinical-trials --from 2026-01-01 --to 2026-06-30
 uv run python -m src.cli sync chembl-uniprot --limit 200
 ```
 
-### 2.3 企业披露、药企新闻稿与专利到期日
+### 2.3 企业披露、药企新闻稿、中国试验与专利到期日
 
-药企跟踪名单统一维护在 `backend/config/pharma_watchlist.json`（涵盖美股礼来、默沙东、阿斯利康、BMS、辉瑞、强生、诺华、艾伯维、安进、吉利德、Moderna、百济神州，以及非美股/港股/A 股头部药企罗氏、第一三共、恒瑞医药、信达生物、康方生物、科伦博泰）。
+药企跟踪名单统一维护在 `backend/config/pharma_watchlist.json`（涵盖美股礼来、默沙东、阿斯利康、BMS、辉瑞、强生、诺华、艾伯维、安进、吉利德、Moderna 及核心 Biotech；港股 18A 药企信达生物、康方生物、科伦博泰、晶泰科技；以及 **12 家 A 股头部创新药企**：恒瑞医药、百济神州、荣昌生物、君实生物、迪哲医药、百利天恒、艾力斯、贝达药业、泽璟制药、迈威生物、科伦药业、复星医药）。
 
 ```powershell
 # 同步重点药企的 SEC EDGAR 8-K/6-K/10-Q 披露（L3 级证据；加 --include-annual 可同时抓取 10-K/20-F 年报）
@@ -108,9 +114,23 @@ uv run python -m src.cli sync pharma-news
 # uv run python -m src.cli sync pharma-news --market HKEX
 # uv run python -m src.cli sync pharma-news --company roche --company daiichi_sankyo
 
-# 同步港交所披露易（HKEXnews）18A 及两地上市抗癌药企自愿性/临床/BD 公告（百济、恒瑞、信达、康方、科伦博泰等）
+# 同步国内 6 家重点药企/AI Biotech 官网新闻中心（Crawl4AI 温和限速采集）
+uv run python -m src.cli sync pharma-web
+# uv run python -m src.cli sync pharma-web --company hengrui --company innovent --max-articles 8
+
+# 同步港交所披露易（HKEXnews）18A 及两地上市抗癌药企自愿性/临床/BD 公告
 uv run python -m src.cli sync hkexnews --days 90
 # uv run python -m src.cli sync hkexnews --company innovent --company akeso
+
+# 同步巨潮资讯（CNINFO）12 家 A 股头部创新药企公告（自动过滤股会法律意见书/现金管理/回购/业绩说明会等噪音）
+uv run python -m src.cli sync cninfo --days 90
+# 指定时间窗或仅拉取 P0 公司（注意：--from/--to 需填现实已发生日期范围）：
+# uv run python -m src.cli sync cninfo --from 2026-01-01 --to 2026-04-30 -p P0
+# uv run python -m src.cli sync cninfo -c hengrui -c remegen -c baili_tianheng --delay 0.6
+
+# 同步多国临床试验（含中国 ChiCTR，via WHO ICTRP XML/CSV 导出或本地快照文件）
+uv run python -m src.cli sync who-ictrp --registry ChiCTR --days 30
+# uv run python -m src.cli sync who-ictrp --file data/ictrp_export.xml
 
 # 同步 FDA Orange Book 小分子专利到期日（支持在线下载或传入本地 --file）
 uv run python -m src.cli sync orange-book
@@ -122,7 +142,26 @@ uv run python -m src.cli sync rss --url "https://example.com/feed.xml" --source 
 uv run python -m src.cli sync rss --url "https://example.com/feed.xml" --source "肿瘤资讯" --all
 ```
 
-### 2.4 LLM 智能研判与周报自动生成
+### 2.4 AIDD 前沿文献与靶点成药性富集（Phase 1–2）
+
+```powershell
+# 1. 抓取 AIDD 前沿文献（17 路 arXiv RSS 2.0 + bioRxiv/medRxiv RDF 1.0 + 权威期刊 RSS；绝不调用 REST API 防封 IP）
+uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.5
+# 按来源分组或单个 feed 测试，并可选启用 LLM 生成中文标题与摘要：
+# uv run python -m src.cli sync aidd-papers -s arxiv -s biorxiv --min-score 40
+# uv run python -m src.cli sync aidd-papers -f biorxiv_bioinformatics --llm
+
+# 2. 使用 Open Targets GraphQL v4 富集库内靶点（ensembl_id、肿瘤关联评分、SM/AB/PR/OC 可成药性与安全警示）
+uv run python -m src.cli sync opentargets --limit 50 --delay 0.25
+# 定向刷新指定靶点（加 --force 覆盖已富集记录）：
+# uv run python -m src.cli sync opentargets -s ERBB2 -s EGFR -s KRAS --force
+
+# 3. 导入 TTD（Therapeutic Target Database）官方离线文本包（P1-01-TTD_target_download.txt 或 TSV/CSV）
+uv run python -m src.cli sync ttd --file data/P1-01-TTD_target_download.txt
+# 如需把未在库中的 TTD 靶点一并新建入库，可加 --create-missing
+```
+
+### 2.5 LLM 智能研判与周报自动生成
 
 ```powershell
 # 对未经过 LLM 加工的高优先级事件生成中文标题/摘要，并抽取 OS/PFS/ORR/TRAE 终点
@@ -139,31 +178,37 @@ uv run python -m src.cli report reconcile-pipeline --file config/pipeline_snapsh
 
 ---
 
-## 3. Web 六大中文看板与日常操作指南
+## 3. Web 工作台与日常操作指南
 
-### 3.1 启动 Web 服务
+### 3.1 启动前后端服务
+
+在两个终端中分别启动后端 API 与 React 前端工作台（开发期 Vite Proxy 自动将 `/api` 与 `/health` 转发至 `:8000`）：
 
 ```powershell
-# 开发模式启动（热重载）
-uv run uvicorn src.main:app --reload
+# 终端 1：启动后端 FastAPI 服务
+cd backend
+uv run uvicorn src.main:app --reload --port 8000
 
-# 指定端口或局域网访问
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8000
+# 终端 2：启动前端 Vite 开发服务器
+cd frontend
+npm run dev
 ```
 
-启动后浏览器访问 **http://127.0.0.1:8000**。
+启动后浏览器访问 **http://localhost:5173**（Swagger API 文档位于 **http://127.0.0.1:8000/docs**）。
 
-### 3.2 六大页面功能说明
+### 3.2 核心工作台页面说明
 
 | 页面路径 | 名称 | 核心用途与操作提示 |
 | :--- | :--- | :--- |
-| `/` | **全球态势概览** | 查看在库药物/靶点/试验/FDA 获批/事件/文献核心大盘指标、阶段与模态分布图、Top 12 热门靶点图及启用信源健康状态。 |
-| `/radar` | **重大突破与风险雷达** | 按事件类型、重要度（`P0/P1/P2`）、证据等级（`L1–L4`）筛选；勾选**“仅看失败/安全性风险”**聚焦试验终止/暂停；顶部支持一键**下载本周研报 (.md)** 及导出 CSV/Excel。 |
-| `/drugs` | **抗癌药物资料库** | 支持 FTS5 全文检索 + 别名穿透（如输入 `AZD9291` 命中 `Osimertinib`、`DS-8201` 命中 `Trastuzumab Deruxtecan`），按模态、靶点基因过滤，支持列表导出 CSV/Excel。 |
-| `/drugs/{id}` | **单药全景档案** | 穿透查看单个药物的 ChEMBL/UNII、作用靶点与 MoA、全部别名、FDA 获批历史、关联临床试验与 PubMed 文献；右上角可一键**下载 Markdown 单药调研档案**。 |
-| `/trials` & `/trials/{nct_id}` | **临床试验追踪** | 输入 `NCT...` 直达或关键词全文搜索；详情页展示**字段变更 Diff 审计时间轴**（清晰对照前后状态变化）、关联药物及官方原文链接。 |
-| `/evidence` | **医学证据与终点** | 全文检索 PubMed 文献与预印本（带预印本标签），并汇总 LLM 提取的结构化 `OS / PFS / ORR / HR / TRAE` 终点记录。 |
-| `/admin` | **采集与复核管理** | ① **HITL 人工投喂**：粘贴公众号、CDE 截图文字或会议快讯直接入图谱（可选调用 LLM）；<br>② **RSS 抓取**：在线输入 RSS URL 即时拉取；<br>③ **人工复核队列**：对 ChEMBL 未命中的 `PENDING` 代号执行“确认有效”或“标记剔除”；<br>④ 查看近期 `sync_run` 日志与 37 个信源水位线。 |
+| `/` | **全球态势概览** | 查看在库药物/靶点/试验/FDA 获批/事件/文献核心大盘指标、阶段与模态分布图、Top 热门靶点图及启用信源健康状态。 |
+| `/radar` | **突破与失败雷达** | 按事件类型、重要度（`P0/P1/P2`）、证据等级（`L1–L4`）筛选；支持 **AI 制药** 与**仅风险与终止**快捷切换，右侧抽屉联动药物详情与原文出处，顶部支持导出 Excel 事件表。 |
+| `/aidd` | **AIDD 前沿情报工作台** | ① **论文简报**：10 大 AIDD 子方向计数标签、0–100 相关性评分、来源（`arXiv`/`bioRxiv`/`medRxiv`/`权威期刊`）、预印本/同行评审与肿瘤相关筛选，右侧抽屉查看摘要与原始论文外链；<br>② **AI 制药动态与 BD**：聚合 AI 制药研发与合作信号；<br>③ **开源基准与知识库**：直达 Open Targets、TTD、`awesome-AIDD`、TDC、AIDD Idea Atlas、EU AIDD。 |
+| `/drugs` & `/drugs/{id}` | **抗癌药管线库与单药档案** | 支持 FTS5 全文检索 + 别名穿透（如 `AZD9291` → `Osimertinib`、`DS-8201` → `Trastuzumab Deruxtecan`），按模态、靶点基因、**仅 AI 制药**过滤；单药详情页穿透展示 ChEMBL/UNII、靶点与 MoA、获批历史、关联试验与文献，支持导出 Markdown 档案。 |
+| `/targets` | **靶点成药性与证据工作台** | 整合 **Open Targets**（肿瘤最高关联评分、`SM`/`AB`/`PR`/`OC` 可成药性标签、安全警示事件）与 **TTD**（开发阶段、临床/获批药物数量与适应症），支持按模态与**仅看已富集**过滤并一键联动关联抗癌药物。 |
+| `/trials` | **临床试验追踪** | 按 NCT/CTR 编号或关键词检索；支持查看注册字段变更 Diff 审计时间轴与关联药物。 |
+| `/evidence` | **医学证据与终点** | 全文检索 PubMed 文献、预印本与企业披露，并汇总 LLM 提取的结构化 `OS / PFS / ORR / HR / TRAE` 终点记录。 |
+| `/approvals` | **监管获批与周报** | 查看 openFDA / EMA 获批历史并生成/导出研发情报周报。 |
+| `/admin` | **采集与复核台** | ① **HITL 人工投喂**：粘贴公众号或会议快讯直接入图谱（可选调用 LLM）；<br>② **RSS 抓取**：在线输入 RSS URL 即时拉取；<br>③ **人工复核队列**：对 ChEMBL 未命中的 `PENDING` 代号执行“确认有效”或“标记剔除”；<br>④ 查看近期 `sync_run` 日志与全部信源健康状态。 |
 
 ---
 
@@ -175,12 +220,14 @@ uv run uvicorn src.main:app --host 0.0.0.0 --port 8000
 | :--- | :--- | :--- |
 | `GET /health` | 服务与数据库连通性健康检查 | — |
 | `GET /api/v1/sources` | 查询已注册的精选信源 | `tier` (`P0`/`P1`/`T1`/`T2`), `collection_level` (`L1`–`L4`), `is_enabled` |
-| `GET /api/v1/drugs` | 全文检索抗癌药物列表 | `q`, `limit`, `offset` |
+| `GET /api/v1/drugs` | 全文检索抗癌药物列表 | `q`, `modality`, `phase`, `target`, `review_status`, `ai_pharma_only`, `limit`, `offset` |
 | `GET /api/v1/drugs/{drug_id}` | 单药全维穿透详情（含靶点/别名/审批/试验/文献） | — |
-| `GET /api/v1/trials` | 分页查询临床试验列表 | `phase`, `overall_status`, `limit`, `offset` |
+| `GET /api/v1/targets` | 查询靶点及 Open Targets / TTD 富集上下文 | `q`, `tractability` (`SM`/`AB`/`PR`/`OC`), `ttd_status`, `enriched_only`, `limit`, `offset` |
+| `GET /api/v1/trials` | 分页查询临床试验列表 | `q`, `phase`, `overall_status`, `has_results`, `limit`, `offset` |
 | `GET /api/v1/trials/{nct_id}` | 试验详情（含关联药物、变更 Diff、文献） | — |
 | `GET /api/v1/approvals` | 查询监管获批记录 | `agency` (`FDA`/`EMA`/`NMPA`/`PMDA`), `drug_id`, `limit`, `offset` |
-| `GET /api/v1/intelligence/events` | 查询雷达事件流 | `event_type`, `severity` (`P0`/`P1`/`P2`), `evidence_tier`, `limit`, `offset` |
+| `GET /api/v1/intelligence/events` | 查询雷达事件流 | `event_type`, `severity` (`P0`/`P1`/`P2`), `evidence_tier`, `risk_only`, `ai_pharma_only`, `q`, `limit`, `offset` |
+| `GET /api/v1/intelligence/aidd-papers` | 查询 AIDD 前沿文献简报与子方向分面统计 | `q`, `subtopic`, `source_group`, `is_preprint`, `oncology_only`, `min_score`, `sort` (`score`/`recent`), `limit`, `offset` |
 | `GET /export/drugs` / `trials` / `events` | 导出表格文件（上限 2,000 行） | `format=csv` 或 `format=xlsx` + 页面同款筛选参数 |
 | `GET /drugs/{drug_id}/export.md` | 下载单药 Markdown 档案 | — |
 | `GET /reports/weekly.md` | 下载抗癌药研发周报 | `days`（默认 `7`） |
@@ -200,24 +247,30 @@ NCBI 官方对无 API Key 的请求限制为 3 次/秒。系统内置指数退�
 
 ```bat
 @echo off
-cd /d C:\Users\wujun\Documents\projects\pharm_intelligence
+cd /d C:\Users\wujun\Documents\projects\pharm_intelligence\backend
 uv run python -m src.cli sync clinical-trials
 uv run python -m src.cli sync extract-drugs
 uv run python -m src.cli sync openfda
 uv run python -m src.cli sync sec-edgar --days 14
+uv run python -m src.cli sync hkexnews --days 14
+uv run python -m src.cli sync cninfo --days 14
+uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.5
 uv run python -m src.cli report weekly --days 7
 ```
 
 ### Q4：二次开发如何运行测试与代码规范检查？
 
 ```powershell
-# 运行全部异步单元与集成测试
+# 后端：测试、Ruff 规范检查与数据库迁移一致性校验
+cd backend
 uv run pytest -v
-
-# 运行 Ruff 代码检查与自动格式化
-uv run ruff check --fix src tests
-uv run ruff format src tests
-
-# 检查数据库迁移是否与模型定义一致
+uv run ruff check src tests
 uv run alembic check
+
+# 前端：类型检查、ESLint、Vitest 单元测试与生产构建
+cd ..\frontend
+npm run typecheck
+npm run lint
+npm exec vitest run
+npm run build
 ```

@@ -31,3 +31,43 @@ class RdEventListResponse(CustomModel):
 
     total: int
     items: list[RdEventSummary]
+
+
+class AiddFacetCount(CustomModel):
+    """Facet count item for AIDD subtopics or source groups."""
+
+    key: str
+    count: int
+
+
+class AiddPaperOut(CustomModel):
+    """Normalized AIDD literature or preprint briefing representation."""
+
+    id: int
+    external_id: str
+    source_name: str
+    source_group: str
+    feed_code: str | None = None
+    title: str
+    zh_title: str | None = None
+    abstract: str | None = None
+    zh_summary: str | None = None
+    published_at: datetime | None = None
+    url: str | None = None
+    evidence_tier: str
+    is_preprint: bool
+    aidd_score: int
+    aidd_subtopics: list[str] = Field(default_factory=list)
+    ai_tags: list[str] = Field(default_factory=list)
+    has_oncology_context: bool = False
+    authors: str | None = None
+    doi: str | None = None
+
+
+class AiddPaperListResponse(CustomModel):
+    """Paginated AIDD paper list response with corpus facet counts."""
+
+    total: int
+    subtopic_counts: list[AiddFacetCount] = Field(default_factory=list)
+    source_group_counts: list[AiddFacetCount] = Field(default_factory=list)
+    items: list[AiddPaperOut]

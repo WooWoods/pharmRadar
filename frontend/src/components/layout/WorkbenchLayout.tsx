@@ -10,6 +10,7 @@ import {
   Share2,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -27,6 +28,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: '全球态势概览', icon: LayoutDashboard, end: true },
   { to: '/radar', label: '突破与失败雷达', icon: BellRing },
+  { to: '/aidd', label: 'AIDD 前沿', icon: Sparkles },
   { to: '/drugs', label: '抗癌药管线库', icon: Database },
   { to: '/targets', label: '靶点竞争格局', icon: Share2 },
   { to: '/trials', label: '临床试验追踪', icon: GitCompare },

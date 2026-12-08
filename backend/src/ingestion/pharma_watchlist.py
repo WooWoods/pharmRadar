@@ -213,6 +213,39 @@ def get_hkex_targets(
     return targets
 
 
+def normalize_cn_stock_code(raw: str) -> str:
+    """Strip exchange suffix (.SH/.SZ/.BJ) and whitespace to return the 6-digit code."""
+    cleaned = raw.strip().upper()
+    for suffix in (".SH", ".SZ", ".BJ"):
+        if cleaned.endswith(suffix):
+            cleaned = cleaned[: -len(suffix)]
+            break
+    return cleaned.strip()
+
+
+def get_cninfo_targets(
+    entries: list[PharmaWatchlistEntry],
+    *,
+    codes: list[str] | None = None,
+    priorities: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> list[PharmaWatchlistEntry]:
+    """Return deduplicated watchlist entries carrying a valid 6-digit A-share stock code."""
+    targets: list[PharmaWatchlistEntry] = []
+    seen_codes: set[str] = set()
+    for entry in entries:
+        if not entry.cn_stock_code or not entry.cn_stock_code.strip():
+            continue
+        if not _matches_filters(entry, codes=codes, priorities=priorities, tags=tags):
+            continue
+        stock_code = normalize_cn_stock_code(entry.cn_stock_code)
+        if not stock_code or stock_code in seen_codes:
+            continue
+        seen_codes.add(stock_code)
+        targets.append(entry)
+    return targets
+
+
 async def upsert_watchlist_organizations(
     session: AsyncSession,
     entries: list[PharmaWatchlistEntry],

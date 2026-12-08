@@ -445,3 +445,40 @@ export const TargetListResponseSchema = z.object({
   items: z.array(TargetSummarySchema),
 });
 export type TargetListResponse = z.infer<typeof TargetListResponseSchema>;
+
+export const AiddFacetCountSchema = z.object({
+  key: z.string(),
+  count: z.number(),
+});
+export type AiddFacetCount = z.infer<typeof AiddFacetCountSchema>;
+
+export const AiddPaperOutSchema = z.object({
+  id: z.number(),
+  external_id: z.string(),
+  source_name: z.string(),
+  source_group: z.string(),
+  feed_code: z.string().nullable().optional(),
+  title: z.string(),
+  zh_title: z.string().nullable().optional(),
+  abstract: z.string().nullable().optional(),
+  zh_summary: z.string().nullable().optional(),
+  published_at: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  evidence_tier: z.string(),
+  is_preprint: z.boolean(),
+  aidd_score: z.number(),
+  aidd_subtopics: z.array(z.string()).default([]),
+  ai_tags: z.array(z.string()).default([]),
+  has_oncology_context: z.boolean().default(false),
+  authors: z.string().nullable().optional(),
+  doi: z.string().nullable().optional(),
+});
+export type AiddPaperOut = z.infer<typeof AiddPaperOutSchema>;
+
+export const AiddPaperListResponseSchema = z.object({
+  total: z.number(),
+  subtopic_counts: z.array(AiddFacetCountSchema).default([]),
+  source_group_counts: z.array(AiddFacetCountSchema).default([]),
+  items: z.array(AiddPaperOutSchema),
+});
+export type AiddPaperListResponse = z.infer<typeof AiddPaperListResponseSchema>;

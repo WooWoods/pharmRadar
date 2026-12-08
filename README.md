@@ -25,9 +25,9 @@
 ```mermaid
 flowchart TB
     subgraph L1["1. 多源数据接入层 (L1–L4 分级采集)"]
-        S1["L1 官方免费 REST API<br/>ClinicalTrials.gov v2 · openFDA · PubMed<br/>ChEMBL · UniProt · PubChem · SEC EDGAR"]
-        S2["L2 官方定期 Bulk 数据包<br/>FDA Orange/Purple Book · EMA JSON<br/>WHO ICTRP (含中国 ChiCTR)"]
-        S3["L3 公开网页与 RSS<br/>药企 Newsroom · FierceBiotech · 港交所 18A"]
+        S1["L1 官方免费 REST / GraphQL API<br/>ClinicalTrials.gov v2 · openFDA · PubMed<br/>ChEMBL · UniProt · PubChem · Open Targets · SEC EDGAR"]
+        S2["L2 官方定期 Bulk 数据包<br/>FDA Orange/Purple Book · EMA JSON<br/>TTD 靶点库 · WHO ICTRP (含中国 ChiCTR)"]
+        S3["L3 公开网页与 RSS<br/>药企 Newsroom · FierceBiotech · 港交所 18A<br/>巨潮资讯 CNINFO (A股药企) · AIDD 预印本/期刊 RSS"]
         S4["L4 强反爬/封闭生态合规替代<br/>精选 12 个公众号 / 会议摘要 / CDE 快照<br/>通过 HITL 导入与标准 RSS 接入"]
     end
 
@@ -42,7 +42,7 @@ flowchart TB
         D2[("成长/千万级演进架构<br/>PostgreSQL 16 (分区/JSONB) + Meilisearch<br/>pgvector (RAG) + MMseqs2 (序列) + Redis")]
     end
 
-    subgraph L4["4. 业务领域服务与展示层 (FastAPI + Portal)"]
+    subgraph L4["4. 业务领域服务与展示层 (FastAPI + React 19)"]
         M1["全球抗癌药概览"]
         M2["重大突破与失败雷达"]
         M3["抗癌药物资料库"]
@@ -50,13 +50,14 @@ flowchart TB
         M5["临床试验与 Diff 追踪"]
         M6["医学证据与终点分析"]
         M7["后台管理与周报导出"]
+        M8["AIDD 前沿工作台"]
     end
 
     S1 & S2 & S3 --> P1
     S4 -->|"HITL 投喂 / 标准 RSS"| P2
     P1 --> P2 --> P3 --> D1
     D1 -.->|"SQLAlchemy 2.0 平滑演进"| D2
-    D1 & D2 --> M1 & M2 & M3 & M4 & M5 & M6 & M7
+    D1 & D2 --> M1 & M2 & M3 & M4 & M5 & M6 & M7 & M8
 ```
 
 ---
@@ -92,7 +93,7 @@ flowchart TB
 2. **头部药企与核心肿瘤 Biotech 一手披露（分层接入，不写单站重型爬虫）**：
    - **P0 — `SEC EDGAR` 配置化扩充（L1 官方 API）**：覆盖礼来（Eli Lilly）、默沙东、阿斯利康、BMS、辉瑞、强生、诺华、艾伯维、安进、吉利德、Moderna 及核心肿瘤 Biotech 的 `8-K / 6-K / 10-Q / 10-K / 20-F` 披露（标注为 `L3_企业披露`）。
    - **P1 — 药企官方 IR / Newswire RSS 聚合（L3 公开订阅）**：针对千亿美元级大药企单个早期/中期肿瘤管线常不触发 SEC `8-K` 重大性门槛的盲区，以及非美股头部药企（**罗氏 Roche、第一三共 Daiichi Sankyo**）与港股/A股重点肿瘤药企（**恒瑞医药、信达生物、康方生物、科伦博泰**），统一接入药企官方 IR Newsroom RSS 及 Newswire 订阅流，经肿瘤词典与药物别名过滤后入库，第一时间捕获临床读出、PDUFA/受理与 BD 交易。
-   - **P2 — 港交所披露易与季报管线快照**：补充港股 18A 肿瘤药企（信达、康方、科伦博泰等）自愿性公告，并在财报季对头部药企 Pipeline 表做低频季度对账，识别“悄悄砍管线”。
+   - **P2 — 港交所披露易、巨潮资讯（A 股）与季报管线快照**：补充港股 18A 肿瘤药企（信达、康方、科伦博泰等）自愿性公告，接入**巨潮资讯（CNINFO）**覆盖 12 家 A 股头部创新药企（恒瑞医药、百济神州、荣昌生物、君实生物、迪哲医药、百利天恒等）的研发/获批/BD 临时公告（自动过滤治理与财务噪音），并在财报季对头部药企 Pipeline 表做低频季度对账，识别“悄悄砍管线”。
 3. **全球五大肿瘤学会议摘要（抗癌药情报核心护城河）**：**ASCO**（美国临床肿瘤学会）、**ESMO**（欧洲肿瘤内科学会）、**AACR**（早期靶点与临床前抗癌药）、**ASH**（血液瘤核心会议）、**SITC**（肿瘤免疫治疗学会）公开题录与开放摘要。
 4. **多国临床注册与医药专利（V2 扩展）**：中国 **CTR / ChiCTR**、欧盟 **EU CTIS**，以及 FDA Orange/Purple Book 与 USPTO PatentsView / Lens.org 化合物及序列核心专利。
 
@@ -102,9 +103,9 @@ flowchart TB
 
 | 采集级别 | 获取机制 | 覆盖信源 | 自动化与替代策略 |
 | :--- | :--- | :--- | :--- |
-| **L1：官方免费 REST API** | 标准 JSON/XML 接口，遵守速率限制与规范请求头 | • **ClinicalTrials.gov API v2** *(本机实测直连 HTTP 200)*<br>• **openFDA API**（含审批 & Orange Book）*(本机实测 200)*<br>• **PubMed / Europe PMC API** *(本机实测 200)*<br>• **ChEMBL / UniProt API** *(本机实测 200)*、PubChem<br>• **SEC EDGAR API**（需规范邮箱 User-Agent；配置化追踪头部药企与核心肿瘤 Biotech 的 `8-K/6-K/10-Q/10-K/20-F`）<br>• **USPTO PatentsView / Lens.org Patent API** | **100% 稳定自动化**：共享 `httpx.AsyncClient` + `Semaphore` 并发限流 + 指数退避重试 + 断点游标 |
-| **L2：官方定期 Bulk 数据包** | 官网提供 `.zip` / `.csv` / `.xlsx` / `.json` 全量或定期快照 | • **FDA Orange Book & Purple Book**（专利与独占期到期日）<br>• **欧盟 EMA**（官方每日更新 JSON/Excel 药品全表）<br>• **WHO ICTRP**（聚合全球含**中国 ChiCTR** 的标准 XML/CSV 快照） | **100% 稳定自动化**：定时下载官方包并在本地算 Diff，稳定性远高于脆弱网页爬虫 |
-| **L3：公开网页 / RSS 源** | 无 API，但公开访问且无验证码拦截 | • 药企官方 IR Newsroom RSS / Newswire（PR Newswire · Business Wire · GlobeNewswire）<br>• 英文医药快讯 RSS（FierceBiotech / BioSpace）<br>• 港交所披露易（18A 抗癌药企公告） | **温和合规采集**：拒绝为单个药企官网编写脆弱的定制爬虫，优先标准 RSS/Newswire/公开 JSON，单域 2~5s 限速并遵守 `robots.txt` |
+| **L1：官方免费 REST / GraphQL API** | 标准 JSON/XML/GraphQL 接口，遵守速率限制与规范请求头 | • **ClinicalTrials.gov API v2** *(本机实测直连 HTTP 200)*<br>• **openFDA API**（含审批 & Orange Book）*(本机实测 200)*<br>• **PubMed / Europe PMC API** *(本机实测 200)*<br>• **ChEMBL / UniProt / Open Targets GraphQL v4** *(本机实测 200)*、PubChem<br>• **SEC EDGAR API**（需规范邮箱 User-Agent；配置化追踪头部药企与核心肿瘤 Biotech 的 `8-K/6-K/10-Q/10-K/20-F`）<br>• **USPTO PatentsView / Lens.org Patent API** | **100% 稳定自动化**：共享 `httpx.AsyncClient` + `Semaphore` 并发限流 + 指数退避重试 + 断点游标 |
+| **L2：官方定期 Bulk 数据包** | 官网提供 `.zip` / `.csv` / `.xlsx` / `.txt` / `.json` 全量或定期快照 | • **FDA Orange Book & Purple Book**（专利与独占期到期日）<br>• **欧盟 EMA**（官方每日更新 JSON/Excel 药品全表）<br>• **TTD 靶点库**（离线文本包支持靶点研发阶段导入）<br>• **WHO ICTRP**（聚合全球含**中国 ChiCTR** 的标准 XML/CSV 快照） | **100% 稳定自动化**：定时下载官方包并在本地算 Diff，稳定性远高于脆弱网页爬虫 |
+| **L3：公开网页 / RSS 源** | 无 API，但公开访问且无验证码拦截 | • 药企官方 IR Newsroom RSS / Newswire（PR Newswire · Business Wire · GlobeNewswire）与官网新闻爬虫（6 家国内药企）<br>• **AIDD 学术文献（17 路纯 RSS/RDF）**：arXiv (`q-bio.BM`/`QM` · `cs.LG` · `physics.chem-ph`)、bioRxiv/medRxiv（RDF 1.0）、*Nature* 子刊与 *J. Cheminformatics*<br>• 英文医药快讯 RSS（FierceBiotech / BioSpace）<br>• **港交所披露易（18A 药企）**与**巨潮资讯 CNINFO（A 股 12 家头部药企）** | **温和合规采集**：优先标准 RSS/RDF/公开 JSON（arXiv 等严禁刷 REST API 防封 IP），单域限速并遵守 `robots.txt` |
 | **L4：强反爬 / 封闭生态** | 图形/滑块验证码、动态签名加密或封闭权限 | • **中国 NMPA / CDE**（临床试验登记与审评公示）<br>• **微信公众号**（T1 精选 12 个号）<br>• **ASCO / ESMO 付费全文** | **不做反爬对抗**，采用以下三条务实合规替代路径 |
 
 #### 针对 L4（中国 CDE、微信公众号）的三条合规替代路径
@@ -189,9 +190,9 @@ flowchart TB
 3. **全球新药与管线资料库（Drug & Pipeline Database）**
    - 支持研发代号、中英文药名、靶点组合、作用机制（MoA）、技术路线、最高研发阶段精准检索。
    - 单药全景详情页：化学结构/生物序列外链、靶点通路图谱、全球研发阶段矩阵、关联试验时间轴、监管获批历史，支持一键导出单药调研档案（Markdown / PDF / Excel）。
-4. **靶点与适应症竞争格局（Target & Indication Landscape）**
-   - 靶点全景画像：整合 UniProt 功能注释、AlphaFold/PDB 结构链接、Reactome 通路、疾病相关性（TCGA/DisGeNET）及全球在研管线梯队分布。
-   - 竞争热力图（靶点 × 适应症 × 临床阶段 × 研发机构），辅助立项查新与差异化赛道筛选。
+4. **靶点成药性与竞争格局工作台（Target Landscape, `/targets`）**
+   - 靶点全景画像：整合 UniProt、**Open Targets Platform**（肿瘤疾病关联评分、`SM/AB/PR/OC` 四模态可成药性、安全警示事件）与 **TTD**（治疗靶点开发阶段与历史获批/临床药物上下文），联动本地关联抗癌药管线（`/api/v1/targets`）。
+   - 支持按可成药性模态、已富集状态过滤并一键跳转对应药物详情与管线矩阵，辅助立项查新与差异化赛道筛选。
 5. **临床试验动态追踪（Clinical Trial Tracker）**
    - 按登记号（NCT/CTR）、申办方、适应症、生物标志物、入组状态与结果公布情况检索。
    - 时间线视图直观对比每次注册信息更新的前后字段差异（Diff View）。
@@ -201,6 +202,9 @@ flowchart TB
 7. **机构尽调、监控预警与自动化报告（Org Profile, Alerts & Reports）**
    - 药企/科研机构管线全景、核心技术平台与合作交易网络。
    - 针对特定靶点、药物或竞品公司配置订阅监控，自动汇总生成**中文情报日报 / 周报 / 月报**，支持列表 CSV/Excel 导出与后台采集质量巡检。
+8. **AIDD 前沿情报工作台（AIDD Frontier, `/aidd`）**
+   - 每日聚合 arXiv / bioRxiv / medRxiv 与权威期刊 RSS/RDF 的 AI 药物发现文献简报（`/api/v1/intelligence/aidd-papers`），覆盖 10 大 AIDD 子方向分面计数、0–100 相关性评分、同行评审/预印本筛选及肿瘤相关过滤。
+   - 集成 AI 制药产业 BD/合作动态流，以及 `Open Targets`、`TTD`、`awesome-AIDD`、`TDC`、`AIDD Idea Atlas`、`EU AIDD Project` 等开源基准与知识库直达导航。
 
 ---
 
@@ -215,7 +219,7 @@ flowchart TB
 | **存储与搜索** | MVP：`aiosqlite` (WAL + FTS5)<br>扩展：`PostgreSQL 16 (asyncpg)` + `Meilisearch` + `pgvector` + `MMseqs2` | • 聚合、连接与分面筛选遵循 **SQL-first，Pydantic-second**<br>• 借助 `SQLAlchemy` 方言解耦，MVP 零成本本地跑通，数据量增长后平滑迁移 PG 与专用搜索引擎 |
 | **Schema 与配置** | `Pydantic >= 2.7` · `pydantic-settings >= 2.4` | • 全面使用 Pydantic V2（`StrEnum`、`ConfigDict`、`@field_serializer` 统一 UTC 序列化，禁用 V1 `.dict()` 与 `json_encoders`）<br>• 每个业务域独立维护 `BaseSettings` 配置类 |
 | **异步采集与任务** | `httpx >= 0.27` · `asyncio.TaskGroup` · `Typer` *(Phase 2 接 `Arq / Celery`)* | • **禁用 `BackgroundTasks` 运行长耗时采集任务**（无重试、进程退出即丢失）<br>• MVP 通过独立 Typer 异步 CLI 调度与断点数采；跨协程复用共享 `AsyncClient` 并用 `Semaphore` 限流 |
-| **前端看板** | `Jinja2` + `HTMX` + `Tailwind (CDN)` + `ECharts` | • 无需重型 Node 构建链，兼顾高响应局部刷新与靶点热力图/时间轴可视化 |
+| **前端工作台** | `React 19` + `TypeScript` + `Vite` + `Tailwind CSS` + `TanStack Query` *(保留 `Jinja2` 过渡路由)* | • 前后端分离，开发期通过 Vite Proxy 转发 `/api` 与 `/health`；Zod 强校验接口契约，提供全工作台检索与可成药性/AIDD 前沿双栏看板 |
 | **AI 抽取管道** | LLM Structured Output · 生物医学词典匹配 | • 仅对高价值增量事件触发抽取，输出强制绑定证据等级（`L1–L4`）与原始出处链接 |
 | **工具链与测试** | `uv` · `ruff >= 0.6` · `pytest` · `pytest-asyncio` | • `pyproject.toml` + `uv.lock` 管理依赖；`ruff check --fix` + `ruff format` 替代 Black/isort/flake8<br>• 使用 `httpx.AsyncClient(ASGITransport(app=app))` + 真实临时异步 SQLite + `app.dependency_overrides` 测试 |
 
@@ -314,6 +318,11 @@ flowchart LR
   * [x] **Step 3（药企官方新闻稿批量 RSS 采集）**：新增 `backend/src/ingestion/pharma_news.py` 并复用 `backend/src/ingestion/importer.py` 现有 `sync_rss_feed` 能力，在 `backend/src/cli.py` 新增批量命令 `sync pharma-news`（支持 `--market` / `--company` / `--priority` 筛选），按肿瘤词典 + 药物别名库过滤噪音，写入 `evidence_doc`（标为 `L3_企业披露`）并绑定 `PUBLISHER` 机构关联。
   * [x] **Step 4（P2 扩展预留）**：新增 `backend/src/ingestion/hkexnews.py` 与 `cli.py sync hkexnews` 接入港交所披露易（HKEXnews）18A 肿瘤药企自愿性/审批/BD 公告；新增 `backend/src/ingestion/pipeline_reconcile.py`、`backend/config/pipeline_snapshot.example.json` 与 `cli.py report reconcile-pipeline` 实现财报季 Pipeline 快照低频季度对账流程（识别临床库未及时更新的管线终止、降期及静默移除）。
   * [x] **Step 5（测试与手册同步）**：在 `backend/tests/ingestion/test_pharma_watchlist.py` 及 `backend/tests/ingestion/test_m45_step4.py` 补充离线 Mock 单元测试（覆盖配置加载、市场过滤、机构建档、SEC 年报扩展、批量 RSS 容错/去重、HKEXnews 公告与 Pipeline 快照对账），并同步更新 `docs/USAGE.md` CLI 运维说明。
+* **M5：AIDD 前沿引擎、靶点成药性富集与 A 股巨潮披露（已完成）**
+  * [x] **AIDD Phase 1（100% RSS/RDF 文献引擎）**：新增 `backend/src/ingestion/aidd_papers.py` 与 `cli.py sync aidd-papers`（17 路 arXiv RSS 2.0 + bioRxiv/medRxiv RDF 1.0 + *Nature*/*J. Cheminformatics* RSS，全程不刷 REST API）；在 `backend/src/intelligence/ai_pharma.py` 建立 10 个 `AIDD_SUBTOPICS`、0–100 `score_aidd_paper()` 与非生物医药噪音排除词表；`importer.py` 扩展 RDF 1.0 解析并支持 AI 制药新闻保留。
+  * [x] **AIDD Phase 2（Open Targets + TTD 靶点富集与工作台）**：新增 `backend/src/ingestion/opentargets.py`（对接 Open Targets GraphQL v4 回填 `ensembl_id`、肿瘤疾病最高关联分、`SM/AB/PR/OC` 可成药性与安全警示）与 `ttd.py`（支持 TTD `P1-01` 键值对及 TSV/CSV 离线导入）；新增 `GET /api/v1/targets` 与 `sync opentargets` / `sync ttd`；升级 `frontend/src/pages/TargetsPage.tsx` 为数据驱动靶点工作台。
+  * [x] **AIDD Phase 3（AIDD 前沿 API 与工作台 `/aidd`）**：在 `backend/src/intelligence/router.py` 新增 `GET /api/v1/intelligence/aidd-papers`（含全库子方向/来源计数与多维筛选）；新增 `frontend/src/pages/AiddFrontierPage.tsx`（含「论文简报」「AI 制药动态与 BD」「开源基准与知识库」三栏视图）并接入侧边栏导航与单元测试。
+  * [x] **国内药企公告与临床增量补齐（CNINFO + Pharma Web + ChiCTR）**：新增 `backend/src/ingestion/cninfo.py` 与 `cli.py sync cninfo`，将 `pharma_watchlist.json` 扩展至 12 家 A 股头部创新药企（恒瑞医药、百济神州、荣昌生物、君实生物、迪哲医药、百利天恒、艾力斯、贝达药业、泽璟制药、迈威生物、科伦药业、复星医药），过滤股会法律意见书/现金管理/回购/业绩说明会等噪音并抓取研发/获批/BD 公告；同步支持 `sync pharma-web`（6 家国内药企官网）与 `sync who-ictrp`（含 ChiCTR）。
 
 ### 8.2 中长期演进（Phase 2 & Phase 3）
 
@@ -347,12 +356,18 @@ uv run python -m src.cli seed-sources --file 数据信息源汇总.xlsx
 # 4. 首次同步近 90 天肿瘤临床试验增量数据
 uv run python -m src.cli sync clinical-trials --days 90
 
-# 5. 启动 FastAPI 开发服务
-uv run uvicorn src.main:app --reload
+# 4.1 同步 AIDD 前沿文献 (17 路 RSS/RDF)、Open Targets 靶点与 A 股巨潮公告
+uv run python -m src.cli sync aidd-papers --min-score 35 --delay 1.0
+uv run python -m src.cli sync opentargets --limit 50 --delay 0.2
+uv run python -m src.cli sync cninfo --from 2026-01-01 --to 2026-04-30
 
-# 6. 运行异步测试与代码规范检查
-uv run pytest
-uv run ruff check --fix src tests && uv run ruff format src tests
+# 5. 启动前后端开发服务 (backend/ 与 frontend/ 分终端运行)
+cd backend && uv run uvicorn src.main:app --reload --port 8000
+cd frontend && npm run dev
+
+# 6. 运行后端与前端检查
+cd backend && uv run pytest && uv run ruff check src tests
+cd frontend && npm run typecheck && npm run lint && npm exec vitest run && npm run build
 ```
 
 ---

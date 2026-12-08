@@ -13,6 +13,7 @@ from src.drugs.normalizer import extract_entities_from_trials
 from src.ingestion.aidd_papers import run_aidd_papers_sync
 from src.ingestion.chembl_uniprot import run_chembl_uniprot_enrichment
 from src.ingestion.clinicaltrials import run_clinical_trials_sync
+from src.ingestion.cninfo import run_cninfo_sync
 from src.ingestion.config import ingestion_settings
 from src.ingestion.constants import SyncStatus
 from src.ingestion.ema import run_ema_sync
@@ -754,6 +755,97 @@ def sync_hkexnews(
                 category=category,
                 watchlist=watchlist,
                 rd_only=rd_only,
+            )
+        )
+    )
+
+
+async def _run_cninfo(
+    *,
+    days: int | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    company: list[str] | None,
+    priority: str | None,
+    category: str,
+    watchlist: Path | None,
+    rd_only: bool,
+    delay: float,
+) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with _make_client() as client:
+        try:
+            summary = await run_cninfo_sync(
+                SessionFactory,
+                client,
+                days=days,
+                date_from=date_from.date() if date_from else None,
+                date_to=date_to.date() if date_to else None,
+                codes=company,
+                priorities=[priority] if priority else None,
+                watchlist_path=watchlist,
+                category=category,
+                rd_only=rd_only,
+                request_delay=delay,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+    return 0 if summary.status in (SyncStatus.SUCCESS, SyncStatus.PARTIAL) else 1
+
+
+@sync_app.command("cninfo")
+def sync_cninfo(
+    days: Annotated[int | None, typer.Option("--days", min=1)] = 90,
+    date_from: Annotated[
+        datetime | None,
+        typer.Option("--from", formats=DATE_FORMATS, help="Window start (YYYY-MM-DD)."),
+    ] = None,
+    date_to: Annotated[
+        datetime | None,
+        typer.Option("--to", formats=DATE_FORMATS, help="Window end (YYYY-MM-DD)."),
+    ] = None,
+    company: Annotated[
+        list[str] | None,
+        typer.Option("--company", "-c", help="Filter watchlist company code(s), repeatable."),
+    ] = None,
+    priority: Annotated[
+        str | None,
+        typer.Option("--priority", "-p", help="Filter priority tier (P0, P1)."),
+    ] = None,
+    category: Annotated[
+        str,
+        typer.Option(
+            "--category",
+            help="CNINFO category preset: announcements, all, annual, interim.",
+        ),
+    ] = "announcements",
+    watchlist: Annotated[
+        Path | None,
+        typer.Option("--watchlist", help="Optional path to pharma_watchlist.json."),
+    ] = None,
+    rd_only: Annotated[
+        bool,
+        typer.Option("--rd-only/--all", help="Filter out routine governance filings."),
+    ] = True,
+    delay: Annotated[
+        float,
+        typer.Option("--delay", min=0.0, help="Seconds to sleep between CNINFO requests."),
+    ] = 0.6,
+) -> None:
+    """Sync A-share pharma R&D, approval & BD announcements from CNINFO (巨潮资讯)."""
+    raise typer.Exit(
+        asyncio.run(
+            _run_cninfo(
+                days=days,
+                date_from=date_from,
+                date_to=date_to,
+                company=company,
+                priority=priority,
+                category=category,
+                watchlist=watchlist,
+                rd_only=rd_only,
+                delay=delay,
             )
         )
     )

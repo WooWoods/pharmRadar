@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminPage } from './pages/AdminPage';
+import { AiddFrontierPage } from './pages/AiddFrontierPage';
 import { ApprovalsReportsPage } from './pages/ApprovalsReportsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DrugDetailPage } from './pages/DrugDetailPage';
@@ -25,6 +26,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<DashboardPage />} />
       <Route path="/radar" element={<RadarPage />} />
+      <Route path="/aidd" element={<AiddFrontierPage />} />
       <Route path="/drugs" element={<DrugsPage />} />
       <Route path="/drugs/:drugId" element={<DrugDetailPage />} />
       <Route path="/targets" element={<TargetsPage />} />

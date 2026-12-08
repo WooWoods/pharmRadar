@@ -212,4 +212,97 @@ describe('Workbench routing', () => {
     ).toBe(true);
     vi.unstubAllGlobals();
   });
+
+  it('renders AIDD Frontier workbench, filters by subtopic, and switches tabs', async () => {
+    const aiddPayload = {
+      total: 2,
+      subtopic_counts: [
+        { key: 'aidd_molecule_gen', count: 1 },
+        { key: 'aidd_protein_design', count: 1 },
+      ],
+      source_group_counts: [
+        { key: 'arxiv', count: 1 },
+        { key: 'biorxiv', count: 1 },
+      ],
+      items: [
+        {
+          id: 101,
+          external_id: 'arxiv:2612.00101',
+          source_name: 'arXiv q-bio.BM',
+          source_group: 'arxiv',
+          feed_code: 'arxiv_qbio_bm',
+          title: 'DiffPocket: Structure-Based Ligand Generation',
+          zh_title: 'DiffPocket：基于结构的配体分子生成',
+          abstract: 'Diffusion model for pocket-conditioned generation.',
+          zh_summary: '针对蛋白结合口袋的条件扩散分子生成框架。',
+          published_at: '2026-12-06T00:00:00Z',
+          url: 'https://arxiv.org/abs/2612.00101',
+          evidence_tier: 'L3',
+          is_preprint: true,
+          aidd_score: 86,
+          aidd_subtopics: ['aidd_molecule_gen'],
+          ai_tags: ['ai_pharma'],
+          has_oncology_context: true,
+          authors: 'Zhang Wei',
+          doi: null,
+        },
+        {
+          id: 102,
+          external_id: 'doi:10.1101/2026.12.01',
+          source_name: 'bioRxiv Bioinformatics',
+          source_group: 'biorxiv',
+          feed_code: 'biorxiv_bioinformatics',
+          title: 'De Novo Antibody CDR Loop Optimization',
+          zh_title: '从头抗体 CDR 环区结构优化方法',
+          abstract: 'Generative antibody design.',
+          zh_summary: '用于高亲和力抗体设计的生成式结构建模。',
+          published_at: '2026-12-05T00:00:00Z',
+          url: 'https://doi.org/10.1101/2026.12.01',
+          evidence_tier: 'L3',
+          is_preprint: true,
+          aidd_score: 74,
+          aidd_subtopics: ['aidd_protein_design'],
+          ai_tags: ['ai_pharma'],
+          has_oncology_context: false,
+          authors: 'Li Ming',
+          doi: '10.1101/2026.12.01',
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/intelligence/aidd-papers')) {
+        return { ok: true, json: async () => aiddPayload };
+      }
+      if (url.includes('/api/v1/intelligence/events')) {
+        return { ok: true, json: async () => ({ total: 0, items: [] }) };
+      }
+      return { ok: true, json: async () => ({ status: 'ok', database: 'ok', environment: 'local' }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderWithRoute('/aidd');
+    expect(screen.getByRole('heading', { name: 'AIDD 前沿情报工作台' })).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText('DiffPocket：基于结构的配体分子生成')).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText('从头抗体 CDR 环区结构优化方法')).toBeInTheDocument();
+
+    const moleculePill = screen.getByRole('button', { name: /分子生成/ });
+    fireEvent.click(moleculePill);
+    expect(
+      fetchMock.mock.calls.some(([callUrl]) =>
+        String(callUrl).includes('/api/v1/intelligence/aidd-papers') &&
+        String(callUrl).includes('subtopic=aidd_molecule_gen'),
+      ),
+    ).toBe(true);
+
+    const resourcesTab = screen.getByRole('tab', { name: '开源基准与知识库' });
+    fireEvent.click(resourcesTab);
+    expect(await screen.findByText('awesome-AIDD')).toBeInTheDocument();
+    expect(screen.getByText('Open Targets Platform')).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
 });

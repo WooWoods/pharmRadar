@@ -1,11 +1,20 @@
+from collections import Counter
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from sqlalchemy import select
 
 from src.database import DbDep
 from src.intelligence.constants import EventSeverity, EventType, EvidenceTier
-from src.intelligence.schemas import RdEventListResponse, RdEventSummary
+from src.intelligence.models import EvidenceDoc
+from src.intelligence.schemas import (
+    AiddFacetCount,
+    AiddPaperListResponse,
+    AiddPaperOut,
+    RdEventListResponse,
+    RdEventSummary,
+)
 from src.portal import service as portal_service
 
 router = APIRouter(prefix="/api/v1/intelligence", tags=["intelligence"])
@@ -55,3 +64,143 @@ async def list_events_endpoint(
             summary = summary.model_copy(update={"is_ai_pharma": True, "ai_tags": tags})
         summaries.append(summary)
     return RdEventListResponse(total=total, items=summaries)
+
+
+def _coerce_str_list(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    return [str(val) for val in raw if val is not None and str(val).strip()]
+
+
+def _to_aidd_paper_out(doc: EvidenceDoc) -> AiddPaperOut | None:
+    meta = doc.extra_meta
+    if not isinstance(meta, dict) or meta.get("aidd_score") is None:
+        return None
+    try:
+        score = int(meta["aidd_score"])
+    except (TypeError, ValueError):
+        return None
+
+    return AiddPaperOut(
+        id=doc.id,
+        external_id=doc.external_id,
+        source_name=doc.source_name,
+        source_group=str(meta.get("aidd_source_group") or "other"),
+        feed_code=str(meta["feed_code"]) if meta.get("feed_code") else None,
+        title=doc.title,
+        zh_title=doc.zh_title,
+        abstract=doc.abstract,
+        zh_summary=doc.zh_summary,
+        published_at=doc.published_at,
+        url=doc.url,
+        evidence_tier=doc.evidence_tier,
+        is_preprint=doc.is_preprint,
+        aidd_score=score,
+        aidd_subtopics=_coerce_str_list(meta.get("aidd_subtopics")),
+        ai_tags=_coerce_str_list(meta.get("ai_tags")),
+        has_oncology_context=bool(meta.get("has_oncology_context", False)),
+        authors=str(meta["authors"]) if meta.get("authors") else None,
+        doi=str(meta["doi"]) if meta.get("doi") else None,
+    )
+
+
+def _matches_aidd_query(item: AiddPaperOut, needle: str) -> bool:
+    fields = (
+        item.title,
+        item.zh_title,
+        item.abstract,
+        item.zh_summary,
+        item.source_name,
+        item.authors,
+    )
+    return any(needle in val.lower() for val in fields if val)
+
+
+@router.get(
+    "/aidd-papers",
+    summary="List AIDD literature and preprint briefings",
+    description=(
+        "Filter ingested AIDD papers by subtopic, source group, preprint flag, "
+        "oncology relevance, and minimum score."
+    ),
+)
+async def list_aidd_papers_endpoint(
+    db: DbDep,
+    q: Annotated[str | None, Query(max_length=128)] = None,
+    subtopic: Annotated[str | None, Query(max_length=64)] = None,
+    source_group: Annotated[str | None, Query(max_length=32)] = None,
+    is_preprint: Annotated[bool | None, Query()] = None,
+    oncology_only: Annotated[bool, Query()] = False,
+    min_score: Annotated[int, Query(ge=0, le=100)] = 0,
+    sort: Annotated[Literal["score", "recent"], Query()] = "score",
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> AiddPaperListResponse:
+    stmt = (
+        select(EvidenceDoc)
+        .where(EvidenceDoc.extra_meta.is_not(None))
+        .order_by(EvidenceDoc.published_at.desc(), EvidenceDoc.id.desc())
+    )
+    docs = (await db.execute(stmt)).scalars().all()
+
+    all_papers: list[AiddPaperOut] = []
+    subtopic_counter: Counter[str] = Counter()
+    source_counter: Counter[str] = Counter()
+    for doc in docs:
+        paper = _to_aidd_paper_out(doc)
+        if paper is None:
+            continue
+        all_papers.append(paper)
+        for topic in paper.aidd_subtopics:
+            subtopic_counter[topic] += 1
+        source_counter[paper.source_group] += 1
+
+    needle = q.strip().lower() if q and q.strip() else None
+    filtered: list[AiddPaperOut] = []
+    for paper in all_papers:
+        if subtopic and subtopic not in paper.aidd_subtopics:
+            continue
+        if source_group and paper.source_group != source_group:
+            continue
+        if is_preprint is not None and paper.is_preprint is not is_preprint:
+            continue
+        if oncology_only and not paper.has_oncology_context:
+            continue
+        if paper.aidd_score < min_score:
+            continue
+        if needle and not _matches_aidd_query(paper, needle):
+            continue
+        filtered.append(paper)
+
+    if sort == "recent":
+        filtered.sort(
+            key=lambda p: (
+                -(p.published_at.timestamp() if p.published_at else 0.0),
+                -p.aidd_score,
+                -p.id,
+            )
+        )
+    else:
+        filtered.sort(
+            key=lambda p: (
+                -p.aidd_score,
+                -(p.published_at.timestamp() if p.published_at else 0.0),
+                -p.id,
+            )
+        )
+
+    subtopic_counts = [
+        AiddFacetCount(key=key, count=count)
+        for key, count in sorted(subtopic_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    source_group_counts = [
+        AiddFacetCount(key=key, count=count)
+        for key, count in sorted(source_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+    return AiddPaperListResponse(
+        total=len(filtered),
+        subtopic_counts=subtopic_counts,
+        source_group_counts=source_group_counts,
+        items=filtered[offset : offset + limit],
+    )

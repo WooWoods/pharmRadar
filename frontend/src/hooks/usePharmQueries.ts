@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend } from '../api/client';
 import {
   AdminOverviewResponseSchema,
+  AiddPaperListResponseSchema,
   ApprovalListResponseSchema,
   ClinicalResultListResponseSchema,
   DashboardOverviewResponseSchema,
@@ -271,6 +272,36 @@ export function useTargets(params: TargetListParams = {}) {
         ttd_status: params.ttdStatus,
         enriched_only: params.enrichedOnly ? true : undefined,
         limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+  });
+}
+
+export interface AiddPapersParams {
+  q?: string;
+  subtopic?: string;
+  sourceGroup?: string;
+  isPreprint?: boolean;
+  oncologyOnly?: boolean;
+  minScore?: number;
+  sort?: 'score' | 'recent';
+  limit?: number;
+  offset?: number;
+}
+
+export function useAiddPapers(params: AiddPapersParams = {}) {
+  return useQuery({
+    queryKey: ['aidd-papers', params],
+    queryFn: () =>
+      apiGet('/api/v1/intelligence/aidd-papers', AiddPaperListResponseSchema, {
+        q: params.q,
+        subtopic: params.subtopic,
+        source_group: params.sourceGroup,
+        is_preprint: params.isPreprint,
+        oncology_only: params.oncologyOnly ? true : undefined,
+        min_score: params.minScore,
+        sort: params.sort ?? 'score',
+        limit: params.limit ?? 30,
         offset: params.offset ?? 0,
       }),
   });
