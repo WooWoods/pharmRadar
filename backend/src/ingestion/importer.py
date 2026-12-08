@@ -23,6 +23,11 @@ from src.trials.models import ClinicalResult, ClinicalTrial
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _NCT_RE = re.compile(r"\b(NCT\d{8})\b", re.IGNORECASE)
 
+_RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+_RSS1_NS = "http://purl.org/rss/1.0/"
+_DC_NS = "http://purl.org/dc/elements/1.1/"
+_PRISM_NS = "http://purl.org/rss/1.0/modules/prism/"
+
 ONCOLOGY_KEYWORDS: tuple[str, ...] = (
     "cancer",
     "tumor",
@@ -123,43 +128,148 @@ def _parse_rss_datetime(raw: str | None) -> datetime | None:
         return None
 
 
+def _elem_text(parent: ET.Element, *tags: str) -> str:
+    """Return flattened text from the first matching child tag (supports nested markup)."""
+    for tag in tags:
+        node = parent.find(tag)
+        if node is not None:
+            raw = "".join(node.itertext()).strip()
+            if raw:
+                return raw
+    return ""
+
+
+def _extract_doi(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.lower().startswith("doi:"):
+        return cleaned[4:].strip()
+    return cleaned
+
+
 def parse_feed_xml(xml_text: str) -> list[dict[str, str]]:
-    """Parse RSS 2.0 or Atom XML text into normalized item dicts."""
+    """Parse RSS 2.0, Atom, or RDF 1.0 XML text into normalized item dicts."""
     root = ET.fromstring(xml_text)
     items: list[dict[str, str]] = []
 
     # RSS 2.0: <rss><channel><item>...</item></channel></rss>
     for item_el in root.findall("./channel/item"):
-        title = _strip_html(item_el.findtext("title") or "")
-        link = (item_el.findtext("link") or "").strip()
-        desc = _strip_html(item_el.findtext("description") or "")
-        pub_date = (item_el.findtext("pubDate") or "").strip()
+        title = _strip_html(_elem_text(item_el, "title"))
+        link = _elem_text(item_el, "link")
+        desc = _strip_html(
+            _elem_text(item_el, "description", f"{{{_DC_NS}}}description")
+        )
+        pub_date = _elem_text(
+            item_el,
+            "pubDate",
+            f"{{{_DC_NS}}}date",
+            f"{{{_PRISM_NS}}}publicationDate",
+        )
+        authors = "; ".join(
+            _strip_html("".join(el.itertext()))
+            for el in item_el.findall(f"{{{_DC_NS}}}creator")
+            if "".join(el.itertext()).strip()
+        )
+        doi = _extract_doi(
+            _elem_text(item_el, f"{{{_DC_NS}}}identifier", f"{{{_PRISM_NS}}}doi")
+        )
         if title:
             items.append(
-                {"title": title, "url": link, "content": desc or title, "published": pub_date}
+                {
+                    "title": title,
+                    "url": link,
+                    "content": desc or title,
+                    "published": pub_date,
+                    "authors": authors,
+                    "doi": doi,
+                }
             )
 
     if items:
+        return items
+
+    # RDF 1.0 (bioRxiv / medRxiv / Nature): <rdf:RDF><item>...</item></rdf:RDF>
+    rdf_items = root.findall(f"{{{_RSS1_NS}}}item") or root.findall("item")
+    if rdf_items or root.tag == f"{{{_RDF_NS}}}RDF":
+        for item_el in rdf_items:
+            title = _strip_html(
+                _elem_text(item_el, f"{{{_RSS1_NS}}}title", f"{{{_DC_NS}}}title", "title")
+            )
+            link = (
+                _elem_text(item_el, f"{{{_RSS1_NS}}}link", "link")
+                or item_el.attrib.get(f"{{{_RDF_NS}}}about", "")
+            ).strip()
+            desc = _strip_html(
+                _elem_text(
+                    item_el,
+                    f"{{{_RSS1_NS}}}description",
+                    f"{{{_DC_NS}}}description",
+                    "description",
+                )
+            )
+            pub_date = _elem_text(
+                item_el,
+                f"{{{_PRISM_NS}}}publicationDate",
+                f"{{{_PRISM_NS}}}coverDate",
+                f"{{{_DC_NS}}}date",
+                "pubDate",
+            )
+            authors = "; ".join(
+                _strip_html("".join(el.itertext()))
+                for el in (
+                    item_el.findall(f"{{{_DC_NS}}}creator") or item_el.findall("creator")
+                )
+                if "".join(el.itertext()).strip()
+            )
+            doi = _extract_doi(
+                _elem_text(
+                    item_el,
+                    f"{{{_PRISM_NS}}}doi",
+                    f"{{{_DC_NS}}}identifier",
+                    "identifier",
+                )
+            )
+            if title:
+                items.append(
+                    {
+                        "title": title,
+                        "url": link,
+                        "content": desc or title,
+                        "published": pub_date,
+                        "authors": authors,
+                        "doi": doi,
+                    }
+                )
         return items
 
     # Atom: <feed xmlns="http://www.w3.org/2005/Atom"><entry>...</entry></feed>
     ns_uri = root.tag.split("}")[0].lstrip("{") if "}" in root.tag else ""
     prefix = f"{{{ns_uri}}}" if ns_uri else ""
     for entry_el in root.findall(f"{prefix}entry"):
-        title = _strip_html(entry_el.findtext(f"{prefix}title") or "")
+        title = _strip_html(_elem_text(entry_el, f"{prefix}title"))
         link = ""
         link_el = entry_el.find(f"{prefix}link")
         if link_el is not None:
             link = (link_el.attrib.get("href") or link_el.text or "").strip()
         body = _strip_html(
-            entry_el.findtext(f"{prefix}summary") or entry_el.findtext(f"{prefix}content") or ""
+            _elem_text(entry_el, f"{prefix}summary", f"{prefix}content")
         )
-        pub_date = (
-            entry_el.findtext(f"{prefix}published") or entry_el.findtext(f"{prefix}updated") or ""
-        ).strip()
+        pub_date = _elem_text(entry_el, f"{prefix}published", f"{prefix}updated")
+        authors = "; ".join(
+            _strip_html("".join(name_el.itertext()))
+            for auth_el in entry_el.findall(f"{prefix}author")
+            for name_el in [auth_el.find(f"{prefix}name")]
+            if name_el is not None and "".join(name_el.itertext()).strip()
+        )
         if title:
             items.append(
-                {"title": title, "url": link, "content": body or title, "published": pub_date}
+                {
+                    "title": title,
+                    "url": link,
+                    "content": body or title,
+                    "published": pub_date,
+                    "authors": authors,
+                    "doi": "",
+                }
             )
 
     return items
@@ -413,8 +523,11 @@ async def sync_rss_feed(
     for entry in entries:
         text_lower = f"{entry['title']}\n{entry['content']}".lower()
         if oncology_only:
-            hit = any(kw in text_lower for kw in ONCOLOGY_KEYWORDS) or any(
-                term in text_lower for term in alias_terms
+            is_ai_pharma, _, _ = classify_ai_pharma_signal(entry["title"], entry["content"])
+            hit = (
+                is_ai_pharma
+                or any(kw in text_lower for kw in ONCOLOGY_KEYWORDS)
+                or any(term in text_lower for term in alias_terms)
             )
             if not hit:
                 continue

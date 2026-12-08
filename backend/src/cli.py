@@ -10,6 +10,7 @@ from src import orm  # noqa: F401  (registers every ORM table for the CLI proces
 from src.config import settings
 from src.database import SessionFactory, engine
 from src.drugs.normalizer import extract_entities_from_trials
+from src.ingestion.aidd_papers import run_aidd_papers_sync
 from src.ingestion.chembl_uniprot import run_chembl_uniprot_enrichment
 from src.ingestion.clinicaltrials import run_clinical_trials_sync
 from src.ingestion.config import ingestion_settings
@@ -18,6 +19,7 @@ from src.ingestion.ema import run_ema_sync
 from src.ingestion.hkexnews import run_hkexnews_sync
 from src.ingestion.importer import sync_rss_feed
 from src.ingestion.openfda import run_openfda_sync
+from src.ingestion.opentargets import run_opentargets_sync
 from src.ingestion.orange_book import run_orange_book_sync
 from src.ingestion.pharma_news import run_pharma_news_sync
 from src.ingestion.pharma_web_crawl import run_pharma_web_sync
@@ -34,6 +36,7 @@ from src.ingestion.rss_feeds import (
 )
 from src.ingestion.sec_edgar import run_sec_edgar_sync
 from src.ingestion.seeder import seed_sources_from_excel
+from src.ingestion.ttd import run_ttd_import
 from src.ingestion.who_ictrp import (
     DEFAULT_CONDITION_QUERY,
     DEFAULT_DELAY_SECONDS,
@@ -875,6 +878,173 @@ def sync_who_ictrp(
             )
         )
     )
+
+
+async def _run_aidd_papers(
+    *,
+    source: list[str] | None,
+    feed: list[str] | None,
+    min_score: int,
+    delay: float,
+    use_llm: bool,
+) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with _make_client() as client:
+        try:
+            summary = await run_aidd_papers_sync(
+                SessionFactory,
+                client,
+                source_groups=source,
+                feed_codes=feed,
+                min_score=min_score,
+                request_delay=delay,
+                use_llm=use_llm,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+
+    typer.echo(
+        f"AIDD papers sync ({summary.status}): run_id={summary.run_id} "
+        f"feeds={summary.feeds_succeeded}/{summary.feeds_attempted} "
+        f"parsed={summary.total_parsed} matched={summary.total_matched} "
+        f"excluded={summary.total_excluded} inserted={summary.total_inserted} "
+        f"skipped={summary.total_skipped} events={summary.events_created}"
+    )
+    return 0 if summary.status in (SyncStatus.SUCCESS, SyncStatus.PARTIAL) else 1
+
+
+@sync_app.command("aidd-papers")
+def sync_aidd_papers(
+    source: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--source",
+            "-s",
+            help="Filter source group (arxiv, biorxiv, medrxiv, journal), repeatable.",
+        ),
+    ] = None,
+    feed: Annotated[
+        list[str] | None,
+        typer.Option("--feed", "-f", help="Filter specific feed code, repeatable."),
+    ] = None,
+    min_score: Annotated[
+        int,
+        typer.Option("--min-score", min=0, max=100, help="Minimum AIDD relevance score (0-100)."),
+    ] = 35,
+    delay: Annotated[
+        float,
+        typer.Option("--delay", min=0.0, help="Polite delay in seconds between RSS feed fetches."),
+    ] = 1.5,
+    use_llm: Annotated[
+        bool,
+        typer.Option("--llm", help="Enrich matched papers with configured LLM Chinese summary."),
+    ] = False,
+) -> None:
+    """Sync AIDD preprints and papers via arXiv/bioRxiv/medRxiv/journal RSS feeds."""
+    raise typer.Exit(
+        asyncio.run(
+            _run_aidd_papers(
+                source=source,
+                feed=feed,
+                min_score=min_score,
+                delay=delay,
+                use_llm=use_llm,
+            )
+        )
+    )
+
+
+async def _run_opentargets(
+    *,
+    limit: int,
+    force: bool,
+    delay: float,
+    symbol: list[str] | None,
+) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with _make_client() as client:
+        try:
+            summary = await run_opentargets_sync(
+                SessionFactory,
+                client,
+                limit=limit,
+                force=force,
+                symbols=symbol,
+                request_delay=delay,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+
+    typer.echo(
+        f"Open Targets sync ({summary.status}): run_id={summary.run_id} "
+        f"checked={summary.targets_checked} updated={summary.targets_updated} "
+        f"not_found={summary.targets_not_found} failed={summary.targets_failed}"
+    )
+    return 0 if summary.status in (SyncStatus.SUCCESS, SyncStatus.PARTIAL) else 1
+
+
+@sync_app.command("opentargets")
+def sync_opentargets(
+    limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 30,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Re-enrich targets that already have Open Targets data."),
+    ] = False,
+    delay: Annotated[
+        float,
+        typer.Option("--delay", min=0.0, help="Polite delay in seconds between GraphQL queries."),
+    ] = 0.25,
+    symbol: Annotated[
+        list[str] | None,
+        typer.Option("--symbol", "-s", help="Filter HGNC symbol(s), repeatable."),
+    ] = None,
+) -> None:
+    """Enrich molecular targets with Open Targets GraphQL disease scores & tractability."""
+    raise typer.Exit(
+        asyncio.run(
+            _run_opentargets(
+                limit=limit,
+                force=force,
+                delay=delay,
+                symbol=symbol,
+            )
+        )
+    )
+
+
+async def _run_ttd(file: Path, create_missing: bool) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        summary = await run_ttd_import(
+            SessionFactory,
+            file_path=file,
+            create_missing=create_missing,
+            progress=typer.echo,
+        )
+    finally:
+        await engine.dispose()
+    return 0 if summary.status is SyncStatus.SUCCESS else 1
+
+
+@sync_app.command("ttd")
+def sync_ttd(
+    file: Annotated[
+        Path,
+        typer.Option(
+            "--file",
+            "-f",
+            help="Path to TTD P1-01-TTD_target_download.txt or TSV/CSV export.",
+        ),
+    ],
+    create_missing: Annotated[
+        bool,
+        typer.Option("--create-missing", help="Insert unmatched TTD targets into target table."),
+    ] = False,
+) -> None:
+    """Import TTD target development stages, drug counts, and indications from flat file."""
+    raise typer.Exit(asyncio.run(_run_ttd(file, create_missing)))
 
 
 async def _run_enrich_llm(limit: int, force: bool) -> None:

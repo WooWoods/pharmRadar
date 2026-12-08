@@ -100,3 +100,83 @@ class DrugListResponse(CustomModel):
 
     total: int
     items: list[DrugSummary]
+
+
+class TargetDiseaseAssociationOut(CustomModel):
+    """Top oncology disease association from Open Targets."""
+
+    disease_id: str
+    disease_name: str
+    score: float
+
+
+class TargetTractabilityOut(CustomModel):
+    """Open Targets tractability tier summary per modality."""
+
+    sm: str | None = None
+    ab: str | None = None
+    pr: str | None = None
+    oc: str | None = None
+    positive_labels: list[str] = Field(default_factory=list)
+
+
+class TargetOpenTargetsOut(CustomModel):
+    """Open Targets Platform enrichment snapshot for a target."""
+
+    ensembl_id: str
+    approved_symbol: str | None = None
+    approved_name: str | None = None
+    biotype: str | None = None
+    url: str | None = None
+    tractability: TargetTractabilityOut = Field(default_factory=TargetTractabilityOut)
+    safety_liability_count: int = 0
+    safety_events: list[str] = Field(default_factory=list)
+    total_associated_diseases: int = 0
+    max_oncology_score: float | None = None
+    top_oncology_diseases: list[TargetDiseaseAssociationOut] = Field(default_factory=list)
+    synced_at: str | None = None
+
+
+class TargetTtdOut(CustomModel):
+    """TTD (Therapeutic Target Database) development context for a target."""
+
+    ttd_id: str
+    target_name: str | None = None
+    target_type: str | None = None
+    highest_status: str | None = None
+    biochemical_class: str | None = None
+    drug_count: int = 0
+    indications: list[str] = Field(default_factory=list)
+    url: str | None = None
+    synced_at: str | None = None
+
+
+class TargetDrugBriefOut(CustomModel):
+    """Concise drug asset linked to a target."""
+
+    id: int
+    canonical_name: str
+    modality: str
+    highest_phase: str | None = None
+
+
+class TargetSummaryOut(CustomModel):
+    """Target workbench summary combining pipeline assets, Open Targets, and TTD context."""
+
+    id: int
+    hgnc_symbol: str
+    name: str | None = None
+    uniprot_accession: str | None = None
+    ensembl_id: str | None = None
+    gene_family: str | None = None
+    drug_count: int = 0
+    drugs: list[TargetDrugBriefOut] = Field(default_factory=list)
+    opentargets: TargetOpenTargetsOut | None = None
+    ttd: TargetTtdOut | None = None
+
+
+class TargetListResponse(CustomModel):
+    """Paginated list response for molecular targets."""
+
+    total: int
+    items: list[TargetSummaryOut]

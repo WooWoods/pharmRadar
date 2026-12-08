@@ -14,6 +14,7 @@ import {
   ManualArticleImportResponseSchema,
   RdEventListResponseSchema,
   RssImportResponseSchema,
+  TargetListResponseSchema,
   TrialDetailSchema,
   TrialListResponseSchema,
   type ManualArticleImportRequest,
@@ -248,5 +249,29 @@ export function useImportRssMutation() {
       void queryClient.invalidateQueries({ queryKey: ['evidence'] });
       void queryClient.invalidateQueries({ queryKey: ['radar-events'] });
     },
+  });
+}
+
+export interface TargetListParams {
+  q?: string;
+  tractability?: string;
+  ttdStatus?: string;
+  enrichedOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export function useTargets(params: TargetListParams = {}) {
+  return useQuery({
+    queryKey: ['targets', params],
+    queryFn: () =>
+      apiGet('/api/v1/targets', TargetListResponseSchema, {
+        q: params.q,
+        tractability: params.tractability && params.tractability !== 'ALL' ? params.tractability : undefined,
+        ttd_status: params.ttdStatus,
+        enriched_only: params.enrichedOnly ? true : undefined,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
   });
 }

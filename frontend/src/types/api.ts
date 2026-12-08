@@ -372,3 +372,76 @@ export const RssImportResponseSchema = z.object({
   skipped: z.number(),
 });
 export type RssImportResponse = z.infer<typeof RssImportResponseSchema>;
+
+export const TargetDiseaseAssociationSchema = z.object({
+  disease_id: z.string(),
+  disease_name: z.string(),
+  score: z.number(),
+});
+export type TargetDiseaseAssociation = z.infer<typeof TargetDiseaseAssociationSchema>;
+
+export const TargetTractabilitySchema = z.object({
+  sm: z.string().nullable().optional(),
+  ab: z.string().nullable().optional(),
+  pr: z.string().nullable().optional(),
+  oc: z.string().nullable().optional(),
+  positive_labels: z.array(z.string()).default([]),
+});
+export type TargetTractability = z.infer<typeof TargetTractabilitySchema>;
+
+export const TargetOpenTargetsSchema = z.object({
+  ensembl_id: z.string(),
+  approved_symbol: z.string().nullable().optional(),
+  approved_name: z.string().nullable().optional(),
+  biotype: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  tractability: TargetTractabilitySchema.default({}),
+  safety_liability_count: z.number().default(0),
+  safety_events: z.array(z.string()).default([]),
+  total_associated_diseases: z.number().default(0),
+  max_oncology_score: z.number().nullable().optional(),
+  top_oncology_diseases: z.array(TargetDiseaseAssociationSchema).default([]),
+  synced_at: z.string().nullable().optional(),
+});
+export type TargetOpenTargets = z.infer<typeof TargetOpenTargetsSchema>;
+
+export const TargetTtdSchema = z.object({
+  ttd_id: z.string(),
+  target_name: z.string().nullable().optional(),
+  target_type: z.string().nullable().optional(),
+  highest_status: z.string().nullable().optional(),
+  biochemical_class: z.string().nullable().optional(),
+  drug_count: z.number().default(0),
+  indications: z.array(z.string()).default([]),
+  url: z.string().nullable().optional(),
+  synced_at: z.string().nullable().optional(),
+});
+export type TargetTtd = z.infer<typeof TargetTtdSchema>;
+
+export const TargetDrugBriefSchema = z.object({
+  id: z.number(),
+  canonical_name: z.string(),
+  modality: z.string(),
+  highest_phase: z.string().nullable().optional(),
+});
+export type TargetDrugBrief = z.infer<typeof TargetDrugBriefSchema>;
+
+export const TargetSummarySchema = z.object({
+  id: z.number(),
+  hgnc_symbol: z.string(),
+  name: z.string().nullable().optional(),
+  uniprot_accession: z.string().nullable().optional(),
+  ensembl_id: z.string().nullable().optional(),
+  gene_family: z.string().nullable().optional(),
+  drug_count: z.number().default(0),
+  drugs: z.array(TargetDrugBriefSchema).default([]),
+  opentargets: TargetOpenTargetsSchema.nullable().optional(),
+  ttd: TargetTtdSchema.nullable().optional(),
+});
+export type TargetSummary = z.infer<typeof TargetSummarySchema>;
+
+export const TargetListResponseSchema = z.object({
+  total: z.number(),
+  items: z.array(TargetSummarySchema),
+});
+export type TargetListResponse = z.infer<typeof TargetListResponseSchema>;

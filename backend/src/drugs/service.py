@@ -13,7 +13,11 @@ from src.drugs.schemas import (
     DrugDetail,
     DrugTrialLinkOut,
     LinkedEvidenceOut,
+    TargetDrugBriefOut,
     TargetLinkOut,
+    TargetOpenTargetsOut,
+    TargetSummaryOut,
+    TargetTtdOut,
 )
 from src.intelligence import models as intelligence_models
 from src.trials import models as trial_models
@@ -207,3 +211,120 @@ async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
         "evidence_docs": evidence_docs,
     }
     return DrugDetail.model_validate(base_data)
+
+
+async def list_targets_with_context(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    tractability: str | None = None,
+    ttd_status: str | None = None,
+    enriched_only: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[int, list[TargetSummaryOut]]:
+    """List molecular targets with linked drug count, Open Targets, and TTD context."""
+    drug_cnt_expr = func.count(DrugTarget.id)
+    stmt = (
+        select(Target, drug_cnt_expr.label("drug_count"))
+        .outerjoin(DrugTarget, DrugTarget.target_id == Target.id)
+        .group_by(Target.id)
+        .order_by(desc(drug_cnt_expr), Target.id)
+    )
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            Target.hgnc_symbol.ilike(pattern)
+            | Target.name.ilike(pattern)
+            | Target.uniprot_accession.ilike(pattern)
+            | Target.ensembl_id.ilike(pattern)
+        )
+
+    raw_rows = (await session.execute(stmt)).all()
+    tract_key = tractability.strip().lower() if tractability and tractability.strip() else None
+    ttd_filter = ttd_status.strip().lower() if ttd_status and ttd_status.strip() else None
+
+    filtered: list[
+        tuple[Target, int, TargetOpenTargetsOut | None, TargetTtdOut | None]
+    ] = []
+    for tgt, cnt in raw_rows:
+        meta = tgt.extra_meta if isinstance(tgt.extra_meta, dict) else {}
+        ot_raw = meta.get("opentargets")
+        ttd_raw = meta.get("ttd")
+        ot_out = (
+            TargetOpenTargetsOut.model_validate(ot_raw)
+            if isinstance(ot_raw, dict) and ot_raw.get("ensembl_id")
+            else None
+        )
+        ttd_out = (
+            TargetTtdOut.model_validate(ttd_raw)
+            if isinstance(ttd_raw, dict) and ttd_raw.get("ttd_id")
+            else None
+        )
+
+        if enriched_only and ot_out is None and ttd_out is None:
+            continue
+        if tract_key:
+            if ot_out is None:
+                continue
+            tract_val = getattr(ot_out.tractability, tract_key, None)
+            if not tract_val:
+                continue
+        if ttd_filter:
+            if ttd_out is None or ttd_filter not in (ttd_out.highest_status or "").lower():
+                continue
+
+        filtered.append((tgt, int(cnt or 0), ot_out, ttd_out))
+
+    filtered.sort(
+        key=lambda row: (
+            1 if (row[2] is not None or row[3] is not None) else 0,
+            row[1],
+            row[2].max_oncology_score if row[2] and row[2].max_oncology_score is not None else -1.0,
+            -row[0].id,
+        ),
+        reverse=True,
+    )
+
+    total = len(filtered)
+    page_rows = filtered[offset : offset + limit]
+    target_ids = [row[0].id for row in page_rows]
+
+    drugs_by_target: dict[int, list[TargetDrugBriefOut]] = {tid: [] for tid in target_ids}
+    if target_ids:
+        link_rows = (
+            await session.execute(
+                select(DrugTarget.target_id, Drug)
+                .join(Drug, Drug.id == DrugTarget.drug_id)
+                .where(DrugTarget.target_id.in_(target_ids))
+                .order_by(Drug.id.desc())
+            )
+        ).all()
+        for tid, drug in link_rows:
+            bucket = drugs_by_target[tid]
+            if len(bucket) < 5:
+                bucket.append(
+                    TargetDrugBriefOut(
+                        id=drug.id,
+                        canonical_name=drug.canonical_name,
+                        modality=drug.modality,
+                        highest_phase=drug.highest_phase,
+                    )
+                )
+
+    items = [
+        TargetSummaryOut(
+            id=tgt.id,
+            hgnc_symbol=tgt.hgnc_symbol,
+            name=tgt.name,
+            uniprot_accession=tgt.uniprot_accession,
+            ensembl_id=tgt.ensembl_id,
+            gene_family=tgt.gene_family,
+            drug_count=cnt,
+            drugs=drugs_by_target.get(tgt.id, []),
+            opentargets=ot_out,
+            ttd=ttd_out,
+        )
+        for tgt, cnt, ot_out, ttd_out in page_rows
+    ]
+    return total, items

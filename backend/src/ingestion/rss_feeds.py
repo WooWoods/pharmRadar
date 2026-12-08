@@ -90,6 +90,41 @@ AUTHORITATIVE_RSS_FEEDS: tuple[RssFeedSpec, ...] = (
         oncology_only=True,
     ),
     RssFeedSpec(
+        code="nature_machine_intelligence",
+        name="Nature Machine Intelligence",
+        url="https://www.nature.com/natmachintell.rss",
+        category="journal",
+        evidence_tier=EvidenceTier.L2,
+        oncology_only=True,
+    ),
+    RssFeedSpec(
+        code="nature_methods",
+        name="Nature Methods",
+        url="https://www.nature.com/nmeth.rss",
+        category="journal",
+        evidence_tier=EvidenceTier.L2,
+        oncology_only=True,
+    ),
+    RssFeedSpec(
+        code="nature_biotechnology",
+        name="Nature Biotechnology",
+        url="https://www.nature.com/nbt.rss",
+        category="journal",
+        evidence_tier=EvidenceTier.L2,
+        oncology_only=True,
+    ),
+    RssFeedSpec(
+        code="j_cheminformatics",
+        name="Journal of Cheminformatics",
+        url=(
+            "https://link.springer.com/search.rss?"
+            "facet-journal-id=13321&channel-name=Journal+of+Cheminformatics"
+        ),
+        category="journal",
+        evidence_tier=EvidenceTier.L2,
+        oncology_only=True,
+    ),
+    RssFeedSpec(
         code="fierce_biotech",
         name="FierceBiotech",
         url="https://www.fiercebiotech.com/rss/xml",

@@ -6,11 +6,12 @@ from src.database import DbDep
 from src.drugs import service as drug_service
 from src.drugs.constants import ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
-from src.drugs.schemas import DrugDetail, DrugListResponse, DrugSummary
+from src.drugs.schemas import DrugDetail, DrugListResponse, DrugSummary, TargetListResponse
 from src.exceptions import ErrorResponse
 from src.portal import service as portal_service
 
 router = APIRouter(prefix="/api/v1/drugs", tags=["drugs"])
+targets_router = APIRouter(prefix="/api/v1/targets", tags=["targets"])
 
 
 @router.get(
@@ -64,3 +65,38 @@ async def list_drugs_endpoint(
 )
 async def get_drug_detail_endpoint(drug: ValidDrugDep, db: DbDep) -> DrugDetail:
     return await drug_service.get_drug_profile(db, drug)
+
+
+@targets_router.get(
+    "",
+    summary="List targets with Open Targets & TTD context",
+    description="Search molecular targets enriched with Open Targets tractability and TTD stages.",
+)
+async def list_targets_endpoint(
+    db: DbDep,
+    q: Annotated[
+        str | None,
+        Query(max_length=128, description="Symbol, name, UniProt, or Ensembl filter"),
+    ] = None,
+    tractability: Annotated[
+        str | None,
+        Query(max_length=8, description="Modality filter: SM, AB, PR, OC"),
+    ] = None,
+    ttd_status: Annotated[
+        str | None,
+        Query(max_length=64, description="TTD highest development stage filter"),
+    ] = None,
+    enriched_only: Annotated[bool, Query()] = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> TargetListResponse:
+    total, items = await drug_service.list_targets_with_context(
+        db,
+        q=q,
+        tractability=tractability,
+        ttd_status=ttd_status,
+        enriched_only=enriched_only,
+        limit=limit,
+        offset=offset,
+    )
+    return TargetListResponse(total=total, items=items)

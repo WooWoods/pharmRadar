@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
     application.include_router(portal_router.router)
     application.include_router(portal_api_router.router)
     application.include_router(drugs_router.router)
+    application.include_router(drugs_router.targets_router)
     application.include_router(trials_router.router)
     application.include_router(approvals_router.router)
     application.include_router(intelligence_router.router)
