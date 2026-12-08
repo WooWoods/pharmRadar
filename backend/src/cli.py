@@ -670,6 +670,7 @@ async def _run_hkexnews(
     company: list[str] | None,
     priority: str | None,
     lang: str,
+    category: str,
     watchlist: Path | None,
     rd_only: bool,
 ) -> int:
@@ -686,6 +687,7 @@ async def _run_hkexnews(
                 priorities=[priority] if priority else None,
                 watchlist_path=watchlist,
                 lang=lang,
+                category=category,
                 rd_only=rd_only,
                 progress=typer.echo,
             )
@@ -715,8 +717,18 @@ def sync_hkexnews(
     ] = None,
     lang: Annotated[
         str,
-        typer.Option("--lang", help="HKEXnews announcement language ('C' or 'E')."),
-    ] = "C",
+        typer.Option(
+            "--lang",
+            help="HKEXnews language: 'zh' or 'EN' (also accepts legacy 'C'/'E').",
+        ),
+    ] = "zh",
+    category: Annotated[
+        str,
+        typer.Option(
+            "--category",
+            help="HKEXnews category preset: announcements, all, annual, interim.",
+        ),
+    ] = "announcements",
     watchlist: Annotated[
         Path | None,
         typer.Option("--watchlist", help="Optional path to pharma_watchlist.json."),
@@ -736,6 +748,7 @@ def sync_hkexnews(
                 company=company,
                 priority=priority,
                 lang=lang,
+                category=category,
                 watchlist=watchlist,
                 rd_only=rd_only,
             )

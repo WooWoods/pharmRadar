@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
+import html
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -13,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.drugs.constants import EntityType, ReviewStatus
-from src.drugs.models import EntityAlias
+from src.drugs.models import EntityAlias, Organization
 from src.ingestion import service as ingestion_service
 from src.ingestion.constants import CollectionLevel, SourceKind, SourceTier, SyncStatus
 from src.ingestion.http import request_json_with_retry
@@ -24,6 +26,7 @@ from src.ingestion.pharma_watchlist import (
     load_pharma_watchlist,
     upsert_watchlist_organizations,
 )
+from src.intelligence.ai_pharma import classify_ai_pharma_signal
 from src.intelligence.constants import DocType, EventSeverity, EventType, EvidenceTier
 from src.intelligence.models import DocEntityLink, EvidenceDoc, RdEvent
 from src.models import utc_now
@@ -41,18 +44,60 @@ HKEX_HEADERS = {
 
 ProgressCallback = Callable[[str], None]
 
+HKEX_CATEGORY_PRESETS: dict[str, tuple[int, int, int, int]] = {
+    "all": (0, -2, -2, -2),
+    "announcements": (1, 10000, -2, -2),
+    "annual": (1, 40000, -2, 40100),
+    "interim": (1, 40000, -2, 40200),
+}
+
+_HARD_RD_KEYWORDS: tuple[str, ...] = (
+    "临床",
+    "臨床",
+    "clinical",
+    "获批",
+    "獲批",
+    "批准",
+    "approval",
+    "新药",
+    "新藥",
+    "上市申请",
+    "上市申請",
+    "nda",
+    "bla",
+    "ind",
+    "chmp",
+    "fda",
+    "nmpa",
+    "cde",
+)
+
 _POSITIVE_RD_KEYWORDS: tuple[str, ...] = (
     "自愿",
     "自願",
     "voluntary",
+    "内幕消息",
+    "內幕消息",
     "临床",
     "臨床",
     "clinical",
     "试验",
     "試驗",
     "trial",
-    "phase",
-    "期",
+    "i期",
+    "ii期",
+    "iii期",
+    "1期",
+    "2期",
+    "3期",
+    "i/ii期",
+    "ii/iii期",
+    "phase 1",
+    "phase 2",
+    "phase 3",
+    "phase i",
+    "phase ii",
+    "phase iii",
     "获批",
     "獲批",
     "批准",
@@ -64,14 +109,20 @@ _POSITIVE_RD_KEYWORDS: tuple[str, ...] = (
     "fda",
     "ema",
     "cde",
+    "chmp",
     "药监局",
     "藥監局",
     "突破性",
     "breakthrough",
     "优先审评",
     "優先審評",
+    "fast track",
+    "快速通道",
     "孤儿药",
     "孤兒藥",
+    "医保",
+    "醫保",
+    "nrdl",
     "新药",
     "新藥",
     "上市申请",
@@ -96,6 +147,16 @@ _POSITIVE_RD_KEYWORDS: tuple[str, ...] = (
     "license",
     "collaboration",
     "合作",
+    "合作伙伴",
+    "合作夥伴",
+    "独家",
+    "獨家",
+    "业务发展",
+    "業務發展",
+    "business update",
+    "收购",
+    "收購",
+    "acquisition",
     "管线",
     "管線",
     "pipeline",
@@ -120,6 +181,20 @@ _BOILERPLATE_KEYWORDS: tuple[str, ...] = (
     "月報表",
     "翌日披露报表",
     "翌日披露報表",
+    "董事会召开日期",
+    "董事會召開日期",
+    "date of board meeting",
+    "暂停办理股份过户",
+    "暫停辦理股份過戶",
+    "股份期权",
+    "股份期權",
+    "股息",
+    "dividend",
+    "更换核数师",
+    "更換核數師",
+    "委任董事",
+    "辞任",
+    "辭任",
     "委任代表表格",
     "股东周年大会",
     "股東週年大會",
@@ -130,6 +205,26 @@ _BOILERPLATE_KEYWORDS: tuple[str, ...] = (
     "monthly return",
     "next day disclosure return",
     "proxy form",
+    "购买股份",
+    "購買股份",
+    "购回股份",
+    "購回股份",
+    "回购股份",
+    "回購股份",
+    "增持股份",
+    "减持股份",
+    "減持股份",
+    "配售新股",
+    "配售股份",
+    "发行股份",
+    "發行股份",
+    "股份配售",
+    "share purchase",
+    "share repurchase",
+    "share buyback",
+    "purchase of shares",
+    "placing of new shares",
+    "shareholding increase",
 )
 
 _APPROVAL_TERMS: tuple[str, ...] = (
@@ -140,6 +235,10 @@ _APPROVAL_TERMS: tuple[str, ...] = (
     "approved",
     "上市许可",
     "上市許可",
+    "chmp",
+    "医保",
+    "醫保",
+    "nrdl",
 )
 _TERMINATION_TERMS: tuple[str, ...] = (
     "终止",
@@ -160,6 +259,9 @@ _BD_TERMS: tuple[str, ...] = (
     "合作",
     "license",
     "collaboration",
+    "收购",
+    "收購",
+    "acquisition",
 )
 _READOUT_TERMS: tuple[str, ...] = (
     "临床",
@@ -259,26 +361,87 @@ def _parse_hkex_result_rows(payload: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _normalize_hkex_lang(lang: str) -> str:
+    """Normalize HKEXnews language flag (`zh` for Chinese, `EN` for English)."""
+    key = lang.strip().lower()
+    if key in {"zh", "zh-cn", "zh-hk", "zh-tw", "c"}:
+        return "zh"
+    if key in {"en", "e"}:
+        return "EN"
+    raise ValueError(f"Unsupported HKEXnews lang '{lang}'. Expected 'zh' or 'EN'.")
+
+
+def _resolve_category_params(category: str) -> tuple[int, int, int, int]:
+    """Resolve HKEXnews category preset into `(searchType, t1code, t2Gcode, t2code)`."""
+    key = category.strip().lower()
+    if key not in HKEX_CATEGORY_PRESETS:
+        valid = ", ".join(sorted(HKEX_CATEGORY_PRESETS))
+        raise ValueError(f"Unsupported HKEXnews category '{category}'. Expected one of: {valid}.")
+    return HKEX_CATEGORY_PRESETS[key]
+
+
+def _clean_hkex_text(raw: Any) -> str:
+    """Unescape HTML entities and collapse embedded whitespace in HKEXnews text fields."""
+    return re.sub(r"\s+", " ", html.unescape(str(raw or ""))).strip()
+
+
+def _is_multifile_filing(file_info: str) -> bool:
+    """Return True when HKEXnews `FILE_INFO` marks a multi-part PDF bundle."""
+    lower = file_info.lower()
+    return "多檔案" in file_info or "多档案" in file_info or "multi-file" in lower
+
+
 def _is_relevant_hkex_announcement(
     title: str,
     *,
+    category_text: str = "",
     known_drug_aliases: list[tuple[str, int]],
     rd_only: bool = True,
 ) -> bool:
     """Filter HKEXnews filings to R&D, regulatory, BD, or drug-linked disclosures."""
     if not rd_only:
         return True
+    category_lower = category_text.lower()
+    if any(
+        marker in category_lower
+        for marker in (
+            "月報表",
+            "月报表",
+            "monthly return",
+            "翌日披露報表",
+            "翌日披露报表",
+            "next day disclosure",
+        )
+    ):
+        return False
+
     lower = title.lower()
+    has_hard_rd = any(kw in lower for kw in _HARD_RD_KEYWORDS)
+    has_capital_category = any(
+        marker in category_lower
+        for marker in (
+            "配售",
+            "根據一般性授權發行股份",
+            "根据一般性授权发行股份",
+            "股權出現變動",
+            "股权出现变动",
+            "placing",
+        )
+    )
+    is_boilerplate = has_capital_category or any(bp in lower for bp in _BOILERPLATE_KEYWORDS)
+    if is_boilerplate and not has_hard_rd:
+        return False
+
     has_rd_keyword = any(kw in lower for kw in _POSITIVE_RD_KEYWORDS)
     has_drug_match = any(
         len(alias_text) >= 4 and alias_text.lower() in lower
         for alias_text, _did in known_drug_aliases
     )
-    if has_rd_keyword or has_drug_match:
-        return True
-    if any(bp in lower for bp in _BOILERPLATE_KEYWORDS):
-        return False
-    return False
+    has_high_signal_category = any(
+        marker in category_lower
+        for marker in ("業務發展最新情況", "business update", "內幕消息", "inside information")
+    )
+    return has_rd_keyword or has_drug_match or has_high_signal_category
 
 
 def _classify_hkex_event(title: str) -> tuple[EventType, EventSeverity]:
@@ -317,12 +480,16 @@ async def run_hkexnews_sync(
     codes: list[str] | None = None,
     priorities: list[str] | None = None,
     watchlist_path: Path | None = None,
-    lang: str = "C",
+    lang: str = "zh",
+    category: str = "all",
     rd_only: bool = True,
+    request_delay: float = 0.5,
     backoff_base: float = 1.0,
     progress: ProgressCallback | None = None,
 ) -> HkexNewsSummary:
     """Sync voluntary R&D and regulatory announcements from HKEXnews for 18A pharma."""
+    api_lang = _normalize_hkex_lang(lang)
+    search_type, t1code, t2gcode, t2code = _resolve_category_params(category)
     emit = progress or (lambda _msg: None)
     semaphore = asyncio.Semaphore(2)
     target_path = watchlist_path or DEFAULT_WATCHLIST_PATH
@@ -346,7 +513,8 @@ async def run_hkexnews_sync(
                 "window_from": window_from.isoformat(),
                 "window_to": window_to and window_to.isoformat(),
                 "companies": [entry.code for entry in targets],
-                "lang": lang,
+                "lang": api_lang,
+                "category": category.strip().lower(),
                 "rd_only": rd_only,
             },
         )
@@ -408,7 +576,9 @@ async def run_hkexnews_sync(
     errors: list[str] = []
     companies_failed = 0
 
-    for entry in targets:
+    for idx, entry in enumerate(targets):
+        if request_delay > 0 and idx > 0:
+            await asyncio.sleep(request_delay)
         assert entry.hkex_code is not None
         stock_code = entry.hkex_code.strip().zfill(5)
         stock_id = stock_id_map.get(stock_code)
@@ -427,12 +597,12 @@ async def run_hkexnews_sync(
             "fromDate": window_from.strftime("%Y%m%d"),
             "toDate": end_date.strftime("%Y%m%d"),
             "title": "",
-            "searchType": 0,
-            "t1code": -2,
-            "t2Gcode": -2,
-            "t2code": -2,
+            "searchType": search_type,
+            "t1code": t1code,
+            "t2Gcode": t2gcode,
+            "t2code": t2code,
             "rowRange": 100,
-            "lang": lang,
+            "lang": api_lang,
         }
         try:
             search_payload = await request_json_with_retry(
@@ -496,13 +666,24 @@ async def run_hkexnews_sync(
                 )
             ).all()
         )
+        ai_org_ids: set[int] = set(
+            (
+                await session.execute(
+                    select(Organization.id).where(Organization.org_type == "AI_BIOTECH")
+                )
+            ).scalars()
+        )
 
         for company_code, stock_code, row in fetched_rows:
-            title = str(row.get("TITLE") or "").strip()
+            title = _clean_hkex_text(row.get("TITLE"))
             if not title:
                 continue
+            category_text = _clean_hkex_text(row.get("LONG_TEXT"))
             if not _is_relevant_hkex_announcement(
-                title, known_drug_aliases=alias_rows, rd_only=rd_only
+                title,
+                category_text=category_text,
+                known_drug_aliases=alias_rows,
+                rd_only=rd_only,
             ):
                 continue
 
@@ -518,28 +699,45 @@ async def run_hkexnews_sync(
 
             pub_dt = _parse_hkex_datetime(date_str)
             doc_url = _build_hkex_url(row.get("FILE_LINK"))
+            file_info = _clean_hkex_text(row.get("FILE_INFO"))
+            file_type = _clean_hkex_text(row.get("FILE_TYPE"))
+            is_multifile = _is_multifile_filing(file_info)
+            org_id = code_to_org_id.get(company_code)
+            is_ai_pharma, ai_tags, suggested_event_type = classify_ai_pharma_signal(
+                title,
+                category_text,
+                is_ai_org=(org_id in ai_org_ids if org_id is not None else False),
+            )
+            doc_meta: dict[str, Any] = {
+                "hkex_code": stock_code,
+                "company_code": company_code,
+                "stock_name": _clean_hkex_text(row.get("STOCK_NAME")) or None,
+                "category_text": category_text or None,
+                "file_info": file_info or None,
+                "file_type": file_type or None,
+                "is_multifile": is_multifile,
+            }
+            if is_ai_pharma:
+                doc_meta["is_ai_pharma"] = True
+                doc_meta["ai_tags"] = ai_tags
+
             doc = EvidenceDoc(
                 doc_type=DocType.HKEX_FILING,
                 source_name=f"HKEXnews ({stock_code})",
                 external_id=ext_id,
                 title=title,
-                zh_title=title if lang.upper() == "C" else None,
+                zh_title=title if api_lang == "zh" else None,
                 published_at=pub_dt,
                 url=doc_url[:512] if doc_url else None,
                 evidence_tier=EvidenceTier.L3,
                 is_preprint=False,
-                extra_meta={
-                    "hkex_code": stock_code,
-                    "company_code": company_code,
-                    "stock_name": row.get("STOCK_NAME"),
-                },
+                extra_meta=doc_meta,
             )
             session.add(doc)
             await session.flush()
             existing_docs.add(ext_id)
             inserted_count += 1
 
-            org_id = code_to_org_id.get(company_code)
             if org_id is not None:
                 session.add(
                     DocEntityLink(
@@ -575,9 +773,16 @@ async def run_hkexnews_sync(
             fp = _hkex_fingerprint(ext_id)
             if fp not in known_fps:
                 event_type, severity = _classify_hkex_event(title)
+                if (
+                    event_type == EventType.DISCOVERY
+                    and is_ai_pharma
+                    and suggested_event_type is not None
+                ):
+                    event_type = suggested_event_type
                 entry = entry_by_code.get(company_code)
                 display_name = (entry.zh_name or entry.name) if entry else stock_code
                 ev_date = pub_dt.date() if pub_dt is not None else utc_now().date()
+                event_meta = {"is_ai_pharma": True, "ai_tags": ai_tags} if is_ai_pharma else None
                 session.add(
                     RdEvent(
                         event_type=event_type,
@@ -595,6 +800,7 @@ async def run_hkexnews_sync(
                         source_url=doc_url[:512] if doc_url else None,
                         fingerprint=fp,
                         review_status=ReviewStatus.AUTO,
+                        extra_meta=event_meta,
                     )
                 )
                 known_fps.add(fp)
