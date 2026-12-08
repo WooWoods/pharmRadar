@@ -71,6 +71,8 @@ class TrialRecord:
     interventions: list[dict[str, Any]] = field(default_factory=list)
     primary_outcomes: list[dict[str, Any]] = field(default_factory=list)
     countries: list[str] = field(default_factory=list)
+    registry_name: str = "ClinicalTrials.gov"
+    source_url: str | None = None
 
     def snapshot_hash(self) -> str:
         """Stable SHA-256 over every stored field; equal hash means nothing to write."""
@@ -89,6 +91,7 @@ class UpsertStats:
 
 
 def _apply_record(trial: ClinicalTrial, record: TrialRecord) -> None:
+    trial.registry_name = record.registry_name
     trial.brief_title = record.brief_title
     trial.official_title = record.official_title
     trial.study_type = record.study_type
@@ -124,7 +127,7 @@ def build_events_for_changes(
 ) -> list[RdEvent]:
     """Translate field changes into radar events (no DB access, no dedup)."""
     events: list[RdEvent] = []
-    url = REGISTRY_URL.format(nct_id=record.nct_id)
+    url = record.source_url or REGISTRY_URL.format(nct_id=record.nct_id)
     phase3 = _is_phase3(record.phase)
 
     def make(

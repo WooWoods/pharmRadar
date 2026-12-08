@@ -399,6 +399,16 @@
           "enabled": true
         }
       ],
+      "web_sources": [
+        {
+          "name": "恒瑞医药官网新闻速递",
+          "list_url": "https://www.hengrui.com/media/NewsType-0.html",
+          "parser": "hengrui",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
       "enabled": true
     },
     {
@@ -417,6 +427,16 @@
           "name": "Innovent Biologics Newswire",
           "url": "https://news.google.com/rss/search?q=%22Innovent+Biologics%22+(oncology+OR+cancer+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
           "channel": "newswire_rss",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
+      "web_sources": [
+        {
+          "name": "信达生物官网新闻中心",
+          "list_url": "https://cn.innoventbio.com/api/reports?limit=20&offset=0",
+          "parser": "innovent",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -445,6 +465,16 @@
           "enabled": true
         }
       ],
+      "web_sources": [
+        {
+          "name": "康方生物官网公司新闻",
+          "list_url": "https://www.akesobio.com/cn/media/akeso-news/",
+          "parser": "akeso",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
       "enabled": true
     },
     {
@@ -463,6 +493,16 @@
           "name": "Kelun-Biotech Newswire",
           "url": "https://news.google.com/rss/search?q=%22Kelun-Biotech%22+OR+%22Kelun+Biotech%22+(oncology+OR+ADC+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
           "channel": "newswire_rss",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
+      "web_sources": [
+        {
+          "name": "科伦博泰官网新闻中心",
+          "list_url": "https://www.kelun-biotech.com/newsCenter.aspx?mid=18",
+          "parser": "kelun_biotech",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -612,6 +652,16 @@
           "enabled": true
         }
       ],
+      "web_sources": [
+        {
+          "name": "英矽智能官网 Press Releases",
+          "list_url": "https://insilico.com/news",
+          "parser": "insilico",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
       "enabled": true
     },
     {
@@ -632,6 +682,16 @@
           "name": "XtalPi Newswire",
           "url": "https://news.google.com/rss/search?q=%22XtalPi%22+(oncology+OR+cancer+OR+AI+OR+drug+OR+collaboration+OR+partnership)&hl=en-US&gl=US&ceid=US:en",
           "channel": "newswire_rss",
+          "tier": "L3",
+          "oncology_only": true,
+          "enabled": true
+        }
+      ],
+      "web_sources": [
+        {
+          "name": "晶泰科技官网晶泰资讯",
+          "list_url": "https://www.xtalpi.com/category/news/",
+          "parser": "xtalpi",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true

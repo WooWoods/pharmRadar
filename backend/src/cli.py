@@ -20,6 +20,7 @@ from src.ingestion.importer import sync_rss_feed
 from src.ingestion.openfda import run_openfda_sync
 from src.ingestion.orange_book import run_orange_book_sync
 from src.ingestion.pharma_news import run_pharma_news_sync
+from src.ingestion.pharma_web_crawl import run_pharma_web_sync
 from src.ingestion.pipeline_reconcile import (
     load_pipeline_snapshot,
     reconcile_pipeline_snapshot,
@@ -33,6 +34,11 @@ from src.ingestion.rss_feeds import (
 )
 from src.ingestion.sec_edgar import run_sec_edgar_sync
 from src.ingestion.seeder import seed_sources_from_excel
+from src.ingestion.who_ictrp import (
+    DEFAULT_CONDITION_QUERY,
+    DEFAULT_DELAY_SECONDS,
+    run_who_ictrp_sync,
+)
 from src.intelligence.constants import EvidenceTier
 from src.intelligence.extractor import run_llm_event_enrichment
 from src.intelligence.reporter import generate_weekly_report, save_weekly_report
@@ -564,6 +570,98 @@ def sync_pharma_news(
     )
 
 
+async def _run_pharma_web(
+    *,
+    company: list[str] | None,
+    priority: str | None,
+    watchlist: Path | None,
+    max_articles: int,
+    min_delay: float,
+    max_delay: float,
+    oncology_only: bool | None,
+    use_llm: bool,
+    chrome_channel: str,
+) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        summary = await run_pharma_web_sync(
+            SessionFactory,
+            watchlist_path=watchlist,
+            codes=company,
+            priorities=[priority] if priority else None,
+            oncology_only=oncology_only,
+            max_articles_per_site=max_articles,
+            min_delay_s=min_delay,
+            max_delay_s=max_delay,
+            chrome_channel=chrome_channel,
+            use_llm=use_llm,
+            progress=typer.echo,
+        )
+    finally:
+        await engine.dispose()
+    return 0 if summary.status in (SyncStatus.SUCCESS, SyncStatus.PARTIAL) else 1
+
+
+@sync_app.command("pharma-web")
+def sync_pharma_web(
+    company: Annotated[
+        list[str] | None,
+        typer.Option("--company", "-c", help="Filter watchlist company code(s), repeatable."),
+    ] = None,
+    priority: Annotated[
+        str | None,
+        typer.Option("--priority", "-p", help="Filter priority tier (P0, P1, P2)."),
+    ] = None,
+    watchlist: Annotated[
+        Path | None,
+        typer.Option("--watchlist", help="Optional path to pharma_watchlist.json."),
+    ] = None,
+    max_articles: Annotated[
+        int,
+        typer.Option("--max-articles", min=1, max=20, help="Max new detail articles per site."),
+    ] = ingestion_settings.CRAWL_MAX_ARTICLES_PER_SITE,
+    min_delay: Annotated[
+        float,
+        typer.Option("--min-delay", min=1.0, help="Min seconds between detail requests."),
+    ] = ingestion_settings.CRAWL_MIN_DELAY_SECONDS,
+    max_delay: Annotated[
+        float,
+        typer.Option("--max-delay", min=1.0, help="Max seconds between detail requests."),
+    ] = ingestion_settings.CRAWL_MAX_DELAY_SECONDS,
+    oncology_only: Annotated[
+        bool | None,
+        typer.Option("--oncology-only/--all", help="Override per-site oncology/AI filter."),
+    ] = None,
+    use_llm: Annotated[
+        bool,
+        typer.Option("--use-llm", help="Run LLM extraction on newly imported articles."),
+    ] = False,
+    chrome_channel: Annotated[
+        str,
+        typer.Option(
+            "--chrome-channel",
+            help="Playwright browser channel (chrome/msedge/chromium).",
+        ),
+    ] = ingestion_settings.CRAWL_CHROME_CHANNEL,
+) -> None:
+    """Polite Crawl4AI sync for official Chinese pharma news pages (Batch 1)."""
+    raise typer.Exit(
+        asyncio.run(
+            _run_pharma_web(
+                company=company,
+                priority=priority,
+                watchlist=watchlist,
+                max_articles=max_articles,
+                min_delay=min_delay,
+                max_delay=max_delay,
+                oncology_only=oncology_only,
+                use_llm=use_llm,
+                chrome_channel=chrome_channel,
+            )
+        )
+    )
+
+
 async def _run_hkexnews(
     *,
     days: int | None,
@@ -640,6 +738,127 @@ def sync_hkexnews(
                 lang=lang,
                 watchlist=watchlist,
                 rd_only=rd_only,
+            )
+        )
+    )
+
+
+async def _run_who_ictrp(
+    *,
+    days: int | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    condition: str,
+    registry: str | None,
+    country: str | None,
+    exclude_nct: bool,
+    interventional_only: bool,
+    file: Path | None,
+    delay: float,
+) -> int:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with httpx.AsyncClient(
+        timeout=90.0,
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0"},
+    ) as client:
+        try:
+            summary = await run_who_ictrp_sync(
+                SessionFactory,
+                client,
+                days=days,
+                date_from=date_from.date() if date_from else None,
+                date_to=date_to.date() if date_to else None,
+                condition=condition,
+                registry=registry,
+                country=country,
+                exclude_nct=exclude_nct,
+                interventional_only=interventional_only,
+                file_path=file,
+                delay_seconds=delay,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+
+    typer.echo(
+        f"Done: run_id={summary.run_id} status={summary.status} mode={summary.mode} "
+        f"fetched={summary.fetched} filtered={summary.filtered_out} "
+        f"inserted={summary.inserted} updated={summary.updated} "
+        f"unchanged={summary.unchanged} events={summary.events}"
+    )
+    if summary.status is SyncStatus.FAILED:
+        typer.echo(f"Error: {summary.error}", err=True)
+        return 1
+    return 0
+
+
+@sync_app.command("who-ictrp")
+def sync_who_ictrp(
+    days: Annotated[
+        int | None,
+        typer.Option("--days", min=1, help="Look back N days (defaults to 7 on fresh sync)."),
+    ] = None,
+    date_from: Annotated[
+        datetime | None,
+        typer.Option("--from", formats=DATE_FORMATS, help="Window start (YYYY-MM-DD)."),
+    ] = None,
+    date_to: Annotated[
+        datetime | None,
+        typer.Option("--to", formats=DATE_FORMATS, help="Window end (YYYY-MM-DD)."),
+    ] = None,
+    condition: Annotated[
+        str,
+        typer.Option("--condition", help="ICTRP condition search expression."),
+    ] = DEFAULT_CONDITION_QUERY,
+    registry: Annotated[
+        str | None,
+        typer.Option(
+            "--registry",
+            help="Filter primary registry substring (e.g. ChiCTR, JPRN).",
+        ),
+    ] = None,
+    country: Annotated[
+        str | None,
+        typer.Option("--country", help="Filter country substring (e.g. China)."),
+    ] = None,
+    exclude_nct: Annotated[
+        bool,
+        typer.Option(
+            "--exclude-nct/--include-nct",
+            help="Exclude ClinicalTrials.gov NCT records already covered natively.",
+        ),
+    ] = True,
+    interventional_only: Annotated[
+        bool,
+        typer.Option(
+            "--interventional-only/--all",
+            help="Skip observational/retrospective studies.",
+        ),
+    ] = True,
+    file: Annotated[
+        Path | None,
+        typer.Option("--file", help="Import from a local WHO ICTRP XML or CSV export file."),
+    ] = None,
+    delay: Annotated[
+        float,
+        typer.Option("--delay", min=0.0, help="Seconds to wait between date chunks."),
+    ] = DEFAULT_DELAY_SECONDS,
+) -> None:
+    """Sync multi-registry trials (including ChiCTR) via WHO ICTRP XML export or file."""
+    raise typer.Exit(
+        asyncio.run(
+            _run_who_ictrp(
+                days=days,
+                date_from=date_from,
+                date_to=date_to,
+                condition=condition,
+                registry=registry,
+                country=country,
+                exclude_nct=exclude_nct,
+                interventional_only=interventional_only,
+                file=file,
+                delay=delay,
             )
         )
     )

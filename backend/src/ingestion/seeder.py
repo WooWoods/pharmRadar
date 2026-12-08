@@ -118,7 +118,7 @@ BUILTIN_OFFICIAL_SOURCES: list[dict[str, Any]] = [
         "url": "https://trialsearch.who.int/",
         "access_policy": "公开快照导出 (XML/CSV)",
         "description": "聚合全球多国一级临床注册平台（含中国 ChiCTR、欧盟等）",
-        "is_enabled": False,
+        "is_enabled": True,
         "extra_meta": {"origin": "builtin"},
     },
     {

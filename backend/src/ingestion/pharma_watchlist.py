@@ -25,6 +25,20 @@ class PharmaRssFeed(BaseModel):
     enabled: bool = True
 
 
+class PharmaWebSource(BaseModel):
+    """Official website news list configured for headless Crawl4AI ingestion."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    list_url: str
+    parser: str
+    tier: EvidenceTier = EvidenceTier.L3
+    oncology_only: bool = True
+    max_items: int = 8
+    enabled: bool = True
+
+
 class PharmaWatchlistEntry(BaseModel):
     """Tracked pharma or oncology biotech company entry."""
 
@@ -44,6 +58,7 @@ class PharmaWatchlistEntry(BaseModel):
     cn_stock_code: str | None = None
     aliases: list[str] = Field(default_factory=list)
     rss_feeds: list[PharmaRssFeed] = Field(default_factory=list)
+    web_sources: list[PharmaWebSource] = Field(default_factory=list)
     enabled: bool = True
 
 
@@ -151,6 +166,27 @@ def get_rss_targets(
         for feed in entry.rss_feeds:
             if feed.enabled and feed.url.strip():
                 targets.append((entry, feed))
+    return targets
+
+
+def get_web_targets(
+    entries: list[PharmaWatchlistEntry],
+    *,
+    codes: list[str] | None = None,
+    markets: list[str] | None = None,
+    priorities: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> list[tuple[PharmaWatchlistEntry, PharmaWebSource]]:
+    """Return (company, web_source) tuples matching filters with enabled web sources."""
+    targets: list[tuple[PharmaWatchlistEntry, PharmaWebSource]] = []
+    for entry in entries:
+        if not _matches_filters(
+            entry, codes=codes, markets=markets, priorities=priorities, tags=tags
+        ):
+            continue
+        for web_source in entry.web_sources:
+            if web_source.enabled and web_source.list_url.strip():
+                targets.append((entry, web_source))
     return targets
 
 
