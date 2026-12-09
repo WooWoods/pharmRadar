@@ -13,6 +13,7 @@ from src.database import Base
 from src.drugs import models as _drugs_models  # noqa: F401
 from src.ingestion import models as _ingestion_models  # noqa: F401
 from src.intelligence import models as _intelligence_models  # noqa: F401
+from src.security import models as _security_models  # noqa: F401
 from src.trials import models as _trials_models  # noqa: F401
 
 config = context.config

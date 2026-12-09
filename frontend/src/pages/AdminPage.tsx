@@ -1,20 +1,30 @@
-import { CheckCircle2, Rss, Upload, X } from 'lucide-react';
+import { CheckCircle2, Rss, ShieldAlert, Upload, X } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import {
   useAdminOverview,
+  useBanIpMutation,
   useDataSources,
   useImportArticleMutation,
   useImportRssMutation,
   useReviewDrugMutation,
+  useSecurityBlacklist,
+  useSecurityEvents,
+  useSecurityOverview,
+  useUnbanIpMutation,
 } from '../hooks/usePharmQueries';
 
 export function AdminPage() {
-  const [activeTab, setActiveTab] = useState<'sources' | 'import' | 'queue'>('sources');
+  const [activeTab, setActiveTab] = useState<'sources' | 'import' | 'queue' | 'security'>('sources');
   const [levelFilter, setLevelFilter] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
+
+  const [banIpInput, setBanIpInput] = useState('');
+  const [banDuration, setBanDuration] = useState<string>('3600');
+  const [banReason, setBanReason] = useState('手动封禁高频异常访问');
+  const [blacklistActiveOnly, setBlacklistActiveOnly] = useState(true);
 
   const [articleTitle, setArticleTitle] = useState('');
   const [articleSource, setArticleSource] = useState('医药魔方');
@@ -37,11 +47,19 @@ export function AdminPage() {
   const articleMutation = useImportArticleMutation();
   const rssMutation = useImportRssMutation();
 
+  const securityOverviewQuery = useSecurityOverview();
+  const securityBlacklistQuery = useSecurityBlacklist({ activeOnly: blacklistActiveOnly, limit: 50 });
+  const securityEventsQuery = useSecurityEvents({ limit: 50 });
+  const banIpMutation = useBanIpMutation();
+  const unbanIpMutation = useUnbanIpMutation();
+
   const sources = levelFilter
     ? filteredSourcesQuery.data?.items ?? []
     : adminOverviewQuery.data?.sources ?? [];
   const runs = adminOverviewQuery.data?.runs ?? [];
   const pendingDrugs = adminOverviewQuery.data?.pending_drugs ?? [];
+  const blacklistItems = securityBlacklistQuery.data?.items ?? [];
+  const securityEvents = securityEventsQuery.data?.items ?? [];
 
   async function handleReviewDrug(drugId: number, status: 'VERIFIED' | 'REJECTED') {
     try {
@@ -94,6 +112,31 @@ export function AdminPage() {
     }
   }
 
+  async function handleManualBanSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      const durationVal = banDuration === 'permanent' ? null : Number(banDuration);
+      const res = await banIpMutation.mutateAsync({
+        ip_address: banIpInput.trim(),
+        reason: banReason.trim(),
+        duration_seconds: durationVal,
+      });
+      setNotice(`已封禁 IP「${res.ip_address}」（累计封禁 ${res.ban_count} 次）`);
+      setBanIpInput('');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : '封禁 IP 失败');
+    }
+  }
+
+  async function handleUnbanIp(ipAddress: string) {
+    try {
+      const res = await unbanIpMutation.mutateAsync(ipAddress);
+      setNotice(res.unbanned ? `已解封 IP「${res.ip_address}」` : `IP「${res.ip_address}」当前未处于封禁状态`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : '解封 IP 失败');
+    }
+  }
+
   return (
     <WorkbenchLayout
       title="采集监控与人工复核台"
@@ -117,6 +160,10 @@ export function AdminPage() {
             { id: 'sources' as const, label: `信源与同步流水 (${sources.length})` },
             { id: 'import' as const, label: '人工投喂与 RSS 接入' },
             { id: 'queue' as const, label: `待复核药物队列 (${pendingDrugs.length})` },
+            {
+              id: 'security' as const,
+              label: `反爬与 IP 黑名单 (${securityOverviewQuery.data?.active_blacklist_count ?? 0})`,
+            },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -484,6 +531,257 @@ export function AdminPage() {
               </div>
             )}
           </section>
+        ) : null}
+
+        {/* TAB 4: Anti-Scraping & IP Blacklist */}
+        {activeTab === 'security' ? (
+          <div className="flex flex-col gap-5">
+            {securityOverviewQuery.data ? (
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-panel-white border border-hairline-border rounded-lg p-4">
+                  <div className="text-[12px] text-slate-muted">反爬与限流防护</div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <StatusBadge
+                      label={securityOverviewQuery.data.config.enabled ? '已开启' : '已关闭'}
+                      variant={securityOverviewQuery.data.config.enabled ? 'teal' : 'neutral'}
+                    />
+                    <span className="text-[12px] text-slate-muted">
+                      蜜罐{securityOverviewQuery.data.config.honeypot_enabled ? '开启' : '关闭'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-panel-white border border-hairline-border rounded-lg p-4">
+                  <div className="text-[12px] text-slate-muted">当前活跃黑名单 IP</div>
+                  <div className="mt-1 text-[22px] font-semibold font-mono text-slate-ink tabular-nums">
+                    {securityOverviewQuery.data.active_blacklist_count}
+                  </div>
+                </div>
+
+                <div className="bg-panel-white border border-hairline-border rounded-lg p-4">
+                  <div className="text-[12px] text-slate-muted">近 24 小时拦截事件</div>
+                  <div className="mt-1 text-[22px] font-semibold font-mono text-deep-teal tabular-nums">
+                    {securityOverviewQuery.data.events_last_24h}
+                  </div>
+                </div>
+
+                <div className="bg-panel-white border border-hairline-border rounded-lg p-4">
+                  <div className="text-[12px] text-slate-muted">限流与自动拉黑阈值</div>
+                  <div className="mt-1 text-[13px] font-mono text-slate-ink">
+                    {securityOverviewQuery.data.config.rate_limit_max_requests}次/{securityOverviewQuery.data.config.rate_limit_window_seconds}s · 突发 {securityOverviewQuery.data.config.burst_max_requests}次/{securityOverviewQuery.data.config.burst_window_seconds}s
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-slate-muted">
+                    {securityOverviewQuery.data.config.auto_ban_violation_threshold} 次违规自动封禁
+                  </div>
+                </div>
+              </section>
+            ) : null}
+
+            <form
+              onSubmit={(e) => void handleManualBanSubmit(e)}
+              className="bg-panel-white border border-hairline-border rounded-lg p-5 flex flex-col gap-4"
+            >
+              <div className="border-b border-hairline-border pb-3 flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
+                <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">手动拉黑 IP</h2>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label htmlFor="ban-ip" className="block text-[13px] font-medium text-slate-ink mb-1">
+                    IP 地址 *
+                  </label>
+                  <input
+                    id="ban-ip"
+                    type="text"
+                    required
+                    value={banIpInput}
+                    onChange={(e) => setBanIpInput(e.target.value)}
+                    placeholder="如：203.0.113.10"
+                    className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="ban-duration" className="block text-[13px] font-medium text-slate-ink mb-1">
+                    封禁时长
+                  </label>
+                  <select
+                    id="ban-duration"
+                    value={banDuration}
+                    onChange={(e) => setBanDuration(e.target.value)}
+                    className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px]"
+                  >
+                    <option value="3600">1 小时</option>
+                    <option value="86400">24 小时</option>
+                    <option value="604800">7 天</option>
+                    <option value="permanent">永久封禁</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="ban-reason" className="block text-[13px] font-medium text-slate-ink mb-1">
+                    封禁原因 *
+                  </label>
+                  <input
+                    id="ban-reason"
+                    type="text"
+                    required
+                    value={banReason}
+                    onChange={(e) => setBanReason(e.target.value)}
+                    className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px]"
+                  />
+                </div>
+
+                <div>
+                  <button
+                    type="submit"
+                    disabled={banIpMutation.isPending}
+                    className="w-full px-4 py-1.5 rounded bg-deep-teal text-on-deep-teal text-[13px] font-medium hover:bg-primary-40 disabled:opacity-50"
+                  >
+                    {banIpMutation.isPending ? '提交中...' : '加入黑名单'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
+              <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">IP 黑名单</h2>
+                <label className="inline-flex items-center gap-2 text-[13px] text-slate-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={blacklistActiveOnly}
+                    onChange={(e) => setBlacklistActiveOnly(e.target.checked)}
+                    className="rounded border-hairline-border text-deep-teal"
+                  />
+                  <span>仅显示生效中封禁</span>
+                </label>
+              </div>
+
+              {securityBlacklistQuery.isLoading ? (
+                <TableSkeleton rows={4} cols={6} />
+              ) : securityBlacklistQuery.isError ? (
+                <ErrorState
+                  message={securityBlacklistQuery.error.message}
+                  onRetry={() => void securityBlacklistQuery.refetch()}
+                />
+              ) : blacklistItems.length === 0 ? (
+                <EmptyState title="暂无黑名单记录" description="触发反爬策略或手动封禁的 IP 将在此展示。" />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-lab-canvas border-b border-hairline-border">
+                      <tr>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">IP 地址</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">来源</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">状态</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">封禁原因</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right">次数</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right">到期时间</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border">
+                      {blacklistItems.map((entry) => (
+                        <tr key={entry.id} className="hover:bg-lab-canvas">
+                          <td className="px-4 py-2.5 font-mono text-[13px] font-medium text-slate-ink">{entry.ip_address}</td>
+                          <td className="px-4 py-2.5 text-[13px] text-slate-muted">{entry.ban_source}</td>
+                          <td className="px-4 py-2.5">
+                            <StatusBadge
+                              label={entry.is_active ? '封禁中' : '已解除'}
+                              variant={entry.is_active ? 'error' : 'neutral'}
+                            />
+                          </td>
+                          <td className="px-4 py-2.5 text-[13px] text-slate-ink max-w-xs truncate" title={entry.reason}>
+                            {entry.reason}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono text-[13px] tabular-nums">{entry.ban_count}</td>
+                          <td className="px-4 py-2.5 text-right font-mono text-[13px] text-slate-muted tabular-nums">
+                            {entry.expires_at ? entry.expires_at.slice(0, 16).replace('T', ' ') : '永久'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {entry.is_active ? (
+                              <button
+                                type="button"
+                                disabled={unbanIpMutation.isPending}
+                                onClick={() => void handleUnbanIp(entry.ip_address)}
+                                className="px-2.5 py-1 rounded bg-panel-white text-deep-teal border border-hairline-border text-[12px] font-medium hover:bg-lab-canvas disabled:opacity-50"
+                              >
+                                解封
+                              </button>
+                            ) : (
+                              <span className="text-[12px] text-slate-muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
+              <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
+                <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">近期反爬与拦截日志</h2>
+                <span className="text-[12px] text-slate-muted tabular-nums">最近 {securityEvents.length} 条</span>
+              </div>
+
+              {securityEventsQuery.isLoading ? (
+                <TableSkeleton rows={5} cols={6} />
+              ) : securityEventsQuery.isError ? (
+                <ErrorState
+                  message={securityEventsQuery.error.message}
+                  onRetry={() => void securityEventsQuery.refetch()}
+                />
+              ) : securityEvents.length === 0 ? (
+                <EmptyState title="暂无安全拦截日志" />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-lab-canvas border-b border-hairline-border">
+                      <tr>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">时间</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">IP 地址</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">事件类型</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">动作</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">请求路径</th>
+                        <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">详情</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border">
+                      {securityEvents.map((ev) => (
+                        <tr key={ev.id} className="hover:bg-lab-canvas">
+                          <td className="px-4 py-2.5 font-mono text-[12px] text-slate-muted tabular-nums">
+                            {ev.created_at.slice(0, 19).replace('T', ' ')}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[13px] text-slate-ink">{ev.ip_address}</td>
+                          <td className="px-4 py-2.5">
+                            <StatusBadge
+                              label={ev.event_type}
+                              variant={
+                                ev.event_type === 'AUTO_BAN' || ev.event_type === 'HONEYPOT'
+                                  ? 'error'
+                                  : ev.event_type === 'MANUAL_UNBAN'
+                                    ? 'teal'
+                                    : 'warning'
+                              }
+                            />
+                          </td>
+                          <td className="px-4 py-2.5 text-[12px] font-mono text-slate-muted">{ev.action}</td>
+                          <td className="px-4 py-2.5 font-mono text-[12px] text-slate-ink">{ev.method} {ev.path}</td>
+                          <td className="px-4 py-2.5 text-[12px] text-slate-muted max-w-xs truncate" title={ev.detail ?? ''}>
+                            {ev.detail ?? '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
         ) : null}
       </main>
     </WorkbenchLayout>

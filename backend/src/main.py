@@ -19,6 +19,9 @@ from src.ingestion.config import ingestion_settings
 from src.intelligence import router as intelligence_router
 from src.portal import api_router as portal_api_router
 from src.portal import router as portal_router
+from src.security import router as security_router
+from src.security.guard import security_guard
+from src.security.middleware import AntiScrapeMiddleware
 from src.trials import router as trials_router
 
 SHOW_DOCS_IN = {Environment.LOCAL, Environment.STAGING}
@@ -59,11 +62,13 @@ def create_app() -> FastAPI:
 
     application = FastAPI(**app_kwargs)
     register_exception_handlers(application)
+    application.add_middleware(AntiScrapeMiddleware, guard=security_guard)
 
     static_dir = Path("static")
     if static_dir.exists():
         application.mount("/static", StaticFiles(directory=static_dir), name="static")
 
+    application.include_router(security_router.public_router)
     application.include_router(portal_router.router)
     application.include_router(portal_api_router.router)
     application.include_router(drugs_router.router)
@@ -72,6 +77,7 @@ def create_app() -> FastAPI:
     application.include_router(approvals_router.router)
     application.include_router(intelligence_router.router)
     application.include_router(ingestion_router.router)
+    application.include_router(security_router.router)
 
     @application.get("/health", tags=["system"], summary="Health check")
     async def health_check(db: DbDep) -> dict[str, str]:

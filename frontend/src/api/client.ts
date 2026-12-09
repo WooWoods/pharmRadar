@@ -76,6 +76,23 @@ export async function apiGet<T>(
   return schema.parse(raw);
 }
 
+export async function apiDelete<T>(
+  path: string,
+  schema: ZodType<T, ZodTypeDef, unknown>,
+): Promise<T> {
+  const response = await fetch(path, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const raw: unknown = await response.json();
+  return schema.parse(raw);
+}
+
 export async function apiSend<T>(
   method: 'POST' | 'PATCH',
   path: string,

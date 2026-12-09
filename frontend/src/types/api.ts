@@ -482,3 +482,99 @@ export const AiddPaperListResponseSchema = z.object({
   items: z.array(AiddPaperOutSchema),
 });
 export type AiddPaperListResponse = z.infer<typeof AiddPaperListResponseSchema>;
+
+export const SecurityConfigSummarySchema = z.object({
+  enabled: z.boolean(),
+  rate_limit_window_seconds: z.number(),
+  rate_limit_max_requests: z.number(),
+  sensitive_rate_limit_max_requests: z.number(),
+  burst_window_seconds: z.number(),
+  burst_max_requests: z.number(),
+  violation_window_seconds: z.number(),
+  auto_ban_violation_threshold: z.number(),
+  auto_ban_duration_seconds: z.number(),
+  max_ban_duration_seconds: z.number(),
+  max_offset_without_filter: z.number(),
+  honeypot_enabled: z.boolean(),
+  block_bad_user_agents: z.boolean(),
+  block_missing_user_agent: z.boolean(),
+});
+export type SecurityConfigSummary = z.infer<typeof SecurityConfigSummarySchema>;
+
+export const SecurityEventTypeCountSchema = z.object({
+  event_type: z.string(),
+  count: z.number(),
+});
+export type SecurityEventTypeCount = z.infer<typeof SecurityEventTypeCountSchema>;
+
+export const TopOffenderIpSchema = z.object({
+  ip_address: z.string(),
+  event_count: z.number(),
+  is_banned: z.boolean(),
+});
+export type TopOffenderIp = z.infer<typeof TopOffenderIpSchema>;
+
+export const SecurityOverviewResponseSchema = z.object({
+  config: SecurityConfigSummarySchema,
+  active_blacklist_count: z.number(),
+  events_last_24h: z.number(),
+  event_breakdown: z.array(SecurityEventTypeCountSchema).default([]),
+  top_offenders: z.array(TopOffenderIpSchema).default([]),
+});
+export type SecurityOverviewResponse = z.infer<typeof SecurityOverviewResponseSchema>;
+
+export const IpBlacklistOutSchema = z.object({
+  id: z.number(),
+  ip_address: z.string(),
+  reason: z.string(),
+  ban_source: z.string(),
+  ban_count: z.number(),
+  is_active: z.boolean(),
+  banned_at: z.string(),
+  expires_at: z.string().nullable().optional(),
+  unbanned_at: z.string().nullable().optional(),
+  last_path: z.string().nullable().optional(),
+  last_user_agent: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type IpBlacklistOut = z.infer<typeof IpBlacklistOutSchema>;
+
+export const IpBlacklistListResponseSchema = z.object({
+  total: z.number(),
+  items: z.array(IpBlacklistOutSchema),
+});
+export type IpBlacklistListResponse = z.infer<typeof IpBlacklistListResponseSchema>;
+
+export interface IpBanCreateRequest {
+  ip_address: string;
+  reason: string;
+  duration_seconds: number | null;
+  notes?: string | null;
+}
+
+export const IpUnbanResponseSchema = z.object({
+  ip_address: z.string(),
+  unbanned: z.boolean(),
+});
+export type IpUnbanResponse = z.infer<typeof IpUnbanResponseSchema>;
+
+export const SecurityEventOutSchema = z.object({
+  id: z.number(),
+  ip_address: z.string(),
+  event_type: z.string(),
+  action: z.string(),
+  path: z.string(),
+  method: z.string(),
+  user_agent: z.string().nullable().optional(),
+  detail: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+export type SecurityEventOut = z.infer<typeof SecurityEventOutSchema>;
+
+export const SecurityEventListResponseSchema = z.object({
+  total: z.number(),
+  items: z.array(SecurityEventOutSchema),
+});
+export type SecurityEventListResponse = z.infer<typeof SecurityEventListResponseSchema>;
