@@ -1,5 +1,6 @@
 import { ArrowLeft, ExternalLink, FileDown } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
+import { buildApiUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import {
   EmptyState,
@@ -24,7 +25,7 @@ export function DrugDetailPage() {
       actions={
         validId ? (
           <a
-            href={`/api/v1/drugs/${validId}/export.md`}
+            href={buildApiUrl(`/api/v1/drugs/${validId}/export.md`)}
             download
             className="inline-flex items-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-1.5 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
           >

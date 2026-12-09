@@ -1,7 +1,7 @@
 import { ArrowUpRight, Download, FileDown, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { buildQueryUrl } from '../api/client';
+import { buildApiUrl, buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import {
   EmptyState,
@@ -354,7 +354,7 @@ export function DrugsPage() {
 
               <div className="p-4 border-t border-hairline-border bg-lab-canvas flex items-center gap-2">
                 <a
-                  href={`/api/v1/drugs/${detailQuery.data.id}/export.md`}
+                  href={buildApiUrl(`/api/v1/drugs/${detailQuery.data.id}/export.md`)}
                   download
                   className="flex-1 inline-flex items-center justify-center gap-1.5 bg-panel-white text-slate-ink px-3 py-2 rounded border border-hairline-border text-[13px] font-medium hover:bg-neutral-95 transition-colors duration-150 ease-out"
                 >

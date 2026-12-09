@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ApiError, apiGet, apiSend } from '../api/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiGet, apiSend, buildApiUrl, buildQueryUrl } from '../api/client';
 import {
   DashboardOverviewResponseSchema,
   DrugListResponseSchema,
@@ -8,6 +8,23 @@ import {
 } from '../types/api';
 
 describe('API client and Zod schemas', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('builds relative paths when VITE_API_BASE_URL is empty and prefixes when set', () => {
+    vi.stubEnv('VITE_API_BASE_URL', '');
+    expect(buildApiUrl('/api/v1/drugs')).toBe('/api/v1/drugs');
+    expect(buildQueryUrl('/api/v1/drugs', { q: 'HER2' })).toBe('/api/v1/drugs?q=HER2');
+
+    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.com/');
+    expect(buildApiUrl('/api/v1/drugs')).toBe('https://api.example.com/api/v1/drugs');
+    expect(buildQueryUrl('/api/v1/drugs', { q: 'HER2' })).toBe(
+      'https://api.example.com/api/v1/drugs?q=HER2',
+    );
+  });
+
   it('parses valid DrugListResponse payloads', async () => {
     const payload = {
       total: 1,

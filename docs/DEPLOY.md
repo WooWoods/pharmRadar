@@ -1,0 +1,187 @@
+# PharmRadar 生产上线指南（Cloudflare Pages + 2C2G VPS + Cloudflare R2）
+
+本方案面向 **2 核 2G 内存、小容量硬盘** 的 VPS：
+- **前端**：托管于 **Cloudflare Pages**（免费全球 CDN，不在 VPS 上运行 Node.js 构建，节省内存与磁盘）。
+- **后端 + 数据库**：**FastAPI（单 Worker）+ SQLite WAL** 部署在 VPS 上，常驻内存低且零外部数据库延迟。
+- **异地容灾**：通过 **Litestream**（实时 WAL 增量同步）或 **rclone cron 脚本** 将 SQLite 备份至 **Cloudflare R2**（免费 10 GB 存储，无出口流量费），不在本地保留冗余备份包。
+
+---
+
+## 一、VPS 基础环境与后端部署
+
+### 1. 控制日志与系统资源（防止小硬盘被日志打满）
+
+```bash
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/size.conf >/dev/null <<'EOF'
+[Journal]
+SystemMaxUse=100M
+MaxRetentionSec=14day
+EOF
+sudo systemctl restart systemd-journald
+```
+
+> 建议为 2G 内存配置 1–2 GB swap（若云厂商未默认开启），防止大型同步任务偶发峰值 OOM。
+
+### 2. 拉取代码并初始化后端
+
+```bash
+sudo useradd --system --create-home --shell /bin/bash pharmradar || true
+sudo mkdir -p /opt/pharm_intelligence
+sudo chown -R pharmradar:pharmradar /opt/pharm_intelligence
+
+# 切换为 pharmradar 用户部署
+sudo -u pharmradar -H bash -lc '
+  git clone <YOUR_REPO_URL> /opt/pharm_intelligence
+  cd /opt/pharm_intelligence
+  git checkout deploy
+  cd backend
+  uv sync --no-dev
+'
+```
+
+### 3. 配置后端环境变量 `/opt/pharm_intelligence/backend/.env`
+
+基于 [backend/config/.env.example](../backend/config/.env.example) 创建 `.env`（**不要提交到 Git**）：
+
+```dotenv
+ENVIRONMENT=production
+DATABASE_URL=sqlite+aiosqlite:///./data/pharm_intelligence.db
+LOG_LEVEL=INFO
+CORS_ORIGINS=https://pharmradar.pages.dev,https://app.yourdomain.com
+
+# 如需 LLM 抽取/摘要能力，填入对应配置
+openai_baseurl=https://api.openai.com/v1
+openai_apikey=<YOUR_API_KEY>
+model=gpt-4o-mini
+```
+
+执行数据库迁移并安装 systemd 服务（配置文件见 [pharmradar-backend.service](../deploy/systemd/pharmradar-backend.service)）：
+
+```bash
+sudo -u pharmradar -H bash -lc '
+  cd /opt/pharm_intelligence/backend
+  uv run alembic upgrade head
+'
+
+sudo cp /opt/pharm_intelligence/deploy/systemd/pharmradar-backend.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pharmradar-backend
+sudo systemctl status pharmradar-backend
+```
+
+本地健康检查：
+
+```bash
+curl -fsS http://127.0.0.1:8000/health
+```
+
+---
+
+## 二、暴露后端 API（二选一）
+
+### 方案 A（推荐）：Cloudflare Tunnel (`cloudflared`) 零开放端口
+
+无需在 VPS 防火墙放行 80/443，直接把 `https://api.yourdomain.com` 安全穿透到 `http://127.0.0.1:8000`：
+
+1. 在 Cloudflare Zero Trust 控制台创建 Tunnel，获取安装命令与 Token。
+2. 在 VPS 上安装并运行 `cloudflared`：
+   ```bash
+   # 按 Zero Trust 控制台给出的服务安装命令执行，例如：
+   sudo cloudflared service install <YOUR_TUNNEL_TOKEN>
+   ```
+3. 在 Tunnel 的 Public Hostname 中添加路由：
+   - Subdomain / Domain: `api.yourdomain.com`
+   - Service: `HTTP` → `127.0.0.1:8000`
+
+### 方案 B：Nginx 反向代理
+
+如果不使用 Tunnel，可使用 [pharmradar-api.conf](../deploy/nginx/pharmradar-api.conf)：
+
+```bash
+sudo cp /opt/pharm_intelligence/deploy/nginx/pharmradar-api.conf /etc/nginx/sites-available/pharmradar-api
+sudo ln -sf /etc/nginx/sites-available/pharmradar-api /etc/nginx/sites-enabled/pharmradar-api
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+并配合 Cloudflare SSL/TLS（Full / Strict + Certbot）或直接启用 HTTPS。
+
+---
+
+## 三、SQLite 备份到 Cloudflare R2
+
+先在 Cloudflare R2 创建存储桶（例如 `pharmradar-backup`）与具有读写权限的 R2 API Token，记录：
+- `Account ID`
+- `Access Key ID`
+- `Secret Access Key`
+
+### 方案 A（推荐）：Litestream 实时增量同步
+
+1. 安装 `litestream` 到 `/usr/local/bin/litestream`（从官方 Release 下载对应架构二进制）。
+2. 配置 `/etc/litestream.yml`（模板见 [litestream.yml.example](../deploy/litestream/litestream.yml.example)）与 `/etc/litestream.env`：
+   ```bash
+   sudo cp /opt/pharm_intelligence/deploy/litestream/litestream.yml.example /etc/litestream.yml
+   sudo sed -i 's/<CLOUDFLARE_ACCOUNT_ID>/你的AccountID/' /etc/litestream.yml
+
+   sudo tee /etc/litestream.env >/dev/null <<'EOF'
+   LITESTREAM_ACCESS_KEY_ID=<YOUR_R2_ACCESS_KEY_ID>
+   LITESTREAM_SECRET_ACCESS_KEY=<YOUR_R2_SECRET_ACCESS_KEY>
+   EOF
+   sudo chmod 600 /etc/litestream.env
+   ```
+3. 启动服务（见 [litestream.service](../deploy/systemd/litestream.service)）：
+   ```bash
+   sudo cp /opt/pharm_intelligence/deploy/systemd/litestream.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now litestream
+   ```
+4. **灾难恢复演练命令**（先停后端，恢复后重启）：
+   ```bash
+   sudo systemctl stop pharmradar-backend
+   set -a && source /etc/litestream.env && set +a
+   litestream restore -config /etc/litestream.yml -o /opt/pharm_intelligence/backend/data/pharm_intelligence.db.restored /opt/pharm_intelligence/backend/data/pharm_intelligence.db
+   mv /opt/pharm_intelligence/backend/data/pharm_intelligence.db.restored /opt/pharm_intelligence/backend/data/pharm_intelligence.db
+   sudo systemctl start pharmradar-backend
+   ```
+
+### 方案 B（极简备选）：Cron 定时压缩上传到 R2
+
+如果不使用 Litestream，可用 `rclone` 配置名为 `r2` 的 S3 Remote，并定期运行 [backup-sqlite-r2.sh](../deploy/scripts/backup-sqlite-r2.sh)：
+
+```bash
+sudo chmod +x /opt/pharm_intelligence/deploy/scripts/backup-sqlite-r2.sh
+# 每日凌晨 03:30 备份（脚本会在上传完成后自动清理本地临时压缩包）
+(crontab -u pharmradar -l 2>/dev/null; echo "30 3 * * * /opt/pharm_intelligence/deploy/scripts/backup-sqlite-r2.sh >> /tmp/pharmradar-backup.log 2>&1") | crontab -u pharmradar -
+```
+
+---
+
+## 四、前端部署到 Cloudflare Pages
+
+1. 在 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → 连接你的 Git 仓库（选择 `deploy` 分支）。
+2. 构建配置：
+   - **Root directory**：`frontend`
+   - **Build command**：`npm run build`
+   - **Build output directory**：`dist`
+3. 环境变量（Production）：
+   - `VITE_API_BASE_URL` = `https://api.yourdomain.com`（注意不要带结尾 `/`；本地开发留空，参见 [frontend/.env.example](../frontend/.env.example)）
+4. SPA 路由回退已由 [frontend/public/_redirects](../frontend/public/_redirects) 自动处理（构建时会复制到 `dist/_redirects`，确保直接刷新 `/drugs`、`/trials` 等子路由返回 `index.html`）。
+5. 确认后端 `/opt/pharm_intelligence/backend/.env` 中的 `CORS_ORIGINS` 已包含 Cloudflare Pages 分配的域名（以及自定义域名），修改后重启后端：
+   ```bash
+   sudo systemctl restart pharmradar-backend
+   ```
+
+---
+
+## 五、上线验收清单
+
+1. **后端健康检查**：`curl -fsS https://api.yourdomain.com/health` 返回 `{"status":"ok","database":"ok","environment":"production"}`。
+2. **CORS 预检验证**：
+   ```bash
+   curl -i -X OPTIONS https://api.yourdomain.com/api/v1/drugs \
+     -H "Origin: https://pharmradar.pages.dev" \
+     -H "Access-Control-Request-Method: GET"
+   ```
+   确认响应头包含 `Access-Control-Allow-Origin: https://pharmradar.pages.dev`。
+3. **前端页面与导出下载**：打开 Pages 域名，确认首页、`/drugs`、`/trials` 直接访问与刷新无 404，点击「下载情报周报」「导出档案」正常指向 `https://api.yourdomain.com/api/v1/...`。
+4. **R2 备份确认**：在 Cloudflare R2 桶 `pharmradar-backup` 中看到 `sqlite/pharm_intelligence.db`（Litestream）或快照文件，并确认 VPS 磁盘余量充足（`df -h`）。

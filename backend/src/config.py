@@ -23,6 +23,16 @@ class GlobalSettings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/pharm_intelligence.db"
     DATA_DIR: Path = Path("data")
     LOG_LEVEL: str = "INFO"
+    CORS_ORIGINS: str = ""
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Return configured CORS origins as a stripped list."""
+        return [
+            origin.strip()
+            for origin in self.CORS_ORIGINS.split(",")
+            if origin.strip()
+        ]
 
 
 settings = GlobalSettings()

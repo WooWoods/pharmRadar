@@ -1,0 +1,19 @@
+[Unit]
+Description=Litestream SQLite Replication to Cloudflare R2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pharmradar
+Group=pharmradar
+EnvironmentFile=/etc/litestream.env
+ExecStart=/usr/local/bin/litestream replicate -config /etc/litestream.yml
+Restart=always
+RestartSec=5
+MemoryMax=128M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

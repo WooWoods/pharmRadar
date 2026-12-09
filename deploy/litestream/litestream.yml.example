@@ -1,0 +1,14 @@
+# Copy to /etc/litestream.yml on the VPS and provide credentials in /etc/litestream.env:
+#   LITESTREAM_ACCESS_KEY_ID=<r2-access-key-id>
+#   LITESTREAM_SECRET_ACCESS_KEY=<r2-secret-access-key>
+dbs:
+  - path: /opt/pharm_intelligence/backend/data/pharm_intelligence.db
+    replicas:
+      - type: s3
+        bucket: pharmradar-backup
+        path: sqlite/pharm_intelligence.db
+        endpoint: https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com
+        region: auto
+        retention: 168h
+        sync-interval: 60s
+        force-path-style: true

@@ -1,6 +1,7 @@
 import { ExternalLink, FileDown } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { useApprovals } from '../hooks/usePharmQueries';
@@ -30,7 +31,7 @@ export function ApprovalsReportsPage() {
       subtitle="FDA / EMA / NMPA / PMDA 肿瘤获批记录、自动化周报与药企披露监控"
       actions={
         <a
-          href={`/api/v1/reports/weekly.md?days=${reportDays}`}
+          href={buildQueryUrl('/api/v1/reports/weekly.md', { days: reportDays })}
           download
           className="inline-flex items-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-1.5 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
         >

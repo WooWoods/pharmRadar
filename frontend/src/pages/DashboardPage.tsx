@@ -1,5 +1,6 @@
 import { BarChart3, FileDown, FlaskConical, Target } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { getSeverityVariant } from '../components/ui/statusVariants';
@@ -29,7 +30,7 @@ export function DashboardPage() {
       subtitle="实时聚合药物管线、靶点热度、临床试验、监管获批与信源健康度"
       actions={
         <a
-          href="/api/v1/reports/weekly.md?days=7"
+          href={buildQueryUrl('/api/v1/reports/weekly.md', { days: 7 })}
           download
           className="inline-flex items-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-1.5 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
         >

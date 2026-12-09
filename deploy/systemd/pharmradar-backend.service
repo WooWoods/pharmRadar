@@ -1,0 +1,20 @@
+[Unit]
+Description=PharmRadar FastAPI Backend (2C2G single-worker)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pharmradar
+Group=pharmradar
+WorkingDirectory=/opt/pharm_intelligence/backend
+EnvironmentFile=/opt/pharm_intelligence/backend/.env
+ExecStart=/opt/pharm_intelligence/backend/.venv/bin/uvicorn src.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+MemoryMax=768M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

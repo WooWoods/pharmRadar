@@ -24,8 +24,21 @@ export class ApiError extends Error {
 
 export type QueryParams = Record<string, string | number | boolean | undefined | null>;
 
+export function buildApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const base = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!base) {
+    return path;
+  }
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${normalized}`;
+}
+
 export function buildQueryUrl(path: string, params?: QueryParams): string {
-  if (!params) return path;
+  const resolvedPath = buildApiUrl(path);
+  if (!params) return resolvedPath;
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') {
@@ -33,7 +46,7 @@ export function buildQueryUrl(path: string, params?: QueryParams): string {
     }
   }
   const qs = search.toString();
-  return qs ? `${path}?${qs}` : path;
+  return qs ? `${resolvedPath}?${qs}` : resolvedPath;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -82,7 +95,7 @@ export async function apiSend<T>(
   body: unknown,
   schema: ZodType<T, ZodTypeDef, unknown>,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(buildApiUrl(path), {
     method,
     headers: {
       Accept: 'application/json',
