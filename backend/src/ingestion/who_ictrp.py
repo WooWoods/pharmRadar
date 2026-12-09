@@ -4,6 +4,7 @@ import io
 import logging
 import re
 import xml.etree.ElementTree as ET
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -29,11 +30,16 @@ DEFAULT_CONDITION_QUERY = (
     "cancer OR carcinoma OR tumor OR lymphoma OR leukemia "
     "OR myeloma OR melanoma OR sarcoma OR glioma OR neoplasm"
 )
-DEFAULT_CHUNK_DAYS = 14
+DEFAULT_CHUNK_DAYS = 7
 DEFAULT_DELAY_SECONDS = 3.0
 DEFAULT_FRESH_LOOKBACK_DAYS = 7
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_RETRY_BACKOFF_SECONDS = 3.0
+STEP_HTTP_TIMEOUT = httpx.Timeout(connect=20.0, read=45.0, write=20.0, pool=20.0)
+DEFAULT_HTTP_TIMEOUT = httpx.Timeout(connect=20.0, read=90.0, write=20.0, pool=20.0)
 
 BLOCKED_STATUS_CODES = frozenset({403, 429, 503})
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 ProgressCallback = Callable[[str], None]
 
 _ROMAN_TO_PHASE: dict[str, str] = {
@@ -339,16 +345,40 @@ def _check_not_blocked(response: httpx.Response) -> None:
         )
 
 
-async def fetch_ictrp_xml_window(
+class _TransientIctrpError(RuntimeError):
+    """Transient WHO ICTRP HTML error page or unexpected non-XML response."""
+
+
+def _check_not_error_page(response: httpx.Response) -> None:
+    if "errorpage.aspx" in str(response.url).lower() or re.search(
+        r"<title>\s*error\s+page\s*</title>",
+        response.text,
+        re.IGNORECASE,
+    ):
+        raise _TransientIctrpError(f"WHO ICTRP returned ASP.NET Error Page ({response.url})")
+
+
+def _is_retryable_error(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError, _TransientIctrpError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in RETRYABLE_STATUS_CODES
+    return False
+
+
+async def _fetch_ictrp_xml_window_once(
     client: httpx.AsyncClient,
     *,
     condition: str,
     date_from: date,
     date_to: date,
 ) -> bytes:
-    """Execute the 4-step ASP.NET WebForms flow on trialsearch.who.int and return XML bytes."""
-    r1 = await client.get(ADV_SEARCH_URL)
+    """Execute one 4-step ASP.NET WebForms flow on trialsearch.who.int and return XML bytes."""
+    client.cookies.clear()
+    close_headers = {"Connection": "close"}
+    r1 = await client.get(ADV_SEARCH_URL, headers=close_headers, timeout=STEP_HTTP_TIMEOUT)
     _check_not_blocked(r1)
+    _check_not_error_page(r1)
 
     search_data = _extract_aspnet_form(r1.text)
     search_data["ctl00$ContentPlaceHolder1$txtCondition"] = condition
@@ -356,8 +386,11 @@ async def fetch_ictrp_xml_window(
     search_data["ctl00$ContentPlaceHolder1$txtDateEnd"] = date_to.strftime("%d/%m/%Y")
     search_data["ctl00$ContentPlaceHolder1$btnSearch"] = "Search"
 
-    r2 = await client.post(str(r1.url), data=search_data)
+    r2 = await client.post(
+        str(r1.url), data=search_data, headers=close_headers, timeout=STEP_HTTP_TIMEOUT
+    )
     _check_not_blocked(r2)
+    _check_not_error_page(r2)
     if (
         "ctl00$ContentPlaceHolder1$btnExport" not in r2.text
         and "ctl00$ContentPlaceHolder1$btnLaunchDialogTerms" not in r2.text
@@ -366,8 +399,11 @@ async def fetch_ictrp_xml_window(
 
     agree_data = _extract_aspnet_form(r2.text)
     agree_data["ctl00$ContentPlaceHolder1$btnExport"] = "I agree"
-    r3 = await client.post(str(r2.url), data=agree_data)
+    r3 = await client.post(
+        str(r2.url), data=agree_data, headers=close_headers, timeout=STEP_HTTP_TIMEOUT
+    )
     _check_not_blocked(r3)
+    _check_not_error_page(r3)
 
     if "ctl00$ContentPlaceHolder1$ucExportDefault$butExportAllTrials" not in r3.text:
         return b"<Trials_downloaded_from_ICTRP/>"
@@ -376,16 +412,65 @@ async def fetch_ictrp_xml_window(
     export_data["ctl00$ContentPlaceHolder1$ucExportDefault$butExportAllTrials"] = (
         "Export all trials to XML"
     )
-    r4 = await client.post(str(r3.url), data=export_data)
+    r4 = await client.post(
+        str(r3.url), data=export_data, headers=close_headers, timeout=DEFAULT_HTTP_TIMEOUT
+    )
     _check_not_blocked(r4)
+    _check_not_error_page(r4)
 
     content_type = (r4.headers.get("content-type") or "").lower()
     if "xml" not in content_type and not r4.text.lstrip().startswith("<Trials_downloaded"):
-        raise ValueError(
+        msg = (
             f"WHO ICTRP export returned unexpected content-type '{content_type}': "
             f"{r4.text[:200]}"
         )
+        if "<html" in r4.text[:300].lower():
+            raise _TransientIctrpError(msg)
+        raise ValueError(msg)
     return r4.content
+
+
+async def fetch_ictrp_xml_window(
+    client: httpx.AsyncClient,
+    *,
+    condition: str,
+    date_from: date,
+    date_to: date,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    retry_backoff: float = DEFAULT_RETRY_BACKOFF_SECONDS,
+    progress: ProgressCallback | None = None,
+) -> bytes:
+    """Execute the 4-step ASP.NET WebForms flow on trialsearch.who.int with retries."""
+    attempts = max(1, max_retries)
+    for attempt in range(1, attempts + 1):
+        try:
+            return await _fetch_ictrp_xml_window_once(
+                client,
+                condition=condition,
+                date_from=date_from,
+                date_to=date_to,
+            )
+        except Exception as exc:
+            if attempt >= attempts or not _is_retryable_error(exc):
+                raise
+            detail = str(exc).strip()
+            err_label = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+            logger.warning(
+                "WHO ICTRP window %s..%s attempt %d/%d failed (%s); retrying",
+                date_from,
+                date_to,
+                attempt,
+                attempts,
+                err_label,
+            )
+            if progress is not None:
+                progress(
+                    f"WHO ICTRP chunk {date_from}..{date_to} attempt {attempt}/{attempts} "
+                    f"failed ({err_label}), retrying..."
+                )
+            if retry_backoff > 0:
+                await asyncio.sleep(retry_backoff * attempt)
+    raise RuntimeError("Unreachable retry loop exit")
 
 
 def _iter_date_chunks(start: date, end: date, chunk_days: int) -> list[tuple[date, date]]:
@@ -457,6 +542,8 @@ async def run_who_ictrp_sync(
     file_path: Path | None = None,
     chunk_days: int = DEFAULT_CHUNK_DAYS,
     delay_seconds: float = DEFAULT_DELAY_SECONDS,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    retry_backoff: float | None = None,
     progress: ProgressCallback | None = None,
 ) -> WhoIctrpSummary:
     """Sync multi-registry clinical trials (including ChiCTR) from WHO ICTRP XML/CSV."""
@@ -548,25 +635,52 @@ async def run_who_ictrp_sync(
 
         assert window_from is not None
         effective_end = window_to or today
-        chunks = _iter_date_chunks(window_from, effective_end, chunk_days)
+        pending_chunks = deque(_iter_date_chunks(window_from, effective_end, chunk_days))
+        effective_backoff = (
+            retry_backoff
+            if retry_backoff is not None
+            else min(delay_seconds, DEFAULT_RETRY_BACKOFF_SECONDS)
+        )
 
         owns_client = client is None
         active_client = client or httpx.AsyncClient(
-            timeout=90.0,
+            timeout=DEFAULT_HTTP_TIMEOUT,
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0"},
         )
         try:
-            for idx, (c_start, c_end) in enumerate(chunks):
-                if idx > 0 and delay_seconds > 0:
+            request_idx = 0
+            while pending_chunks:
+                c_start, c_end = pending_chunks.popleft()
+                if request_idx > 0 and delay_seconds > 0:
                     await asyncio.sleep(delay_seconds)
-                emit(f"Fetching WHO ICTRP XML chunk {idx + 1}/{len(chunks)}: {c_start}..{c_end}")
-                xml_bytes = await fetch_ictrp_xml_window(
-                    active_client,
-                    condition=condition,
-                    date_from=c_start,
-                    date_to=c_end,
+                request_idx += 1
+                emit(
+                    f"Fetching WHO ICTRP XML chunk {summary.chunks + 1} "
+                    f"(remaining {len(pending_chunks) + 1}): {c_start}..{c_end}"
                 )
+                try:
+                    xml_bytes = await fetch_ictrp_xml_window(
+                        active_client,
+                        condition=condition,
+                        date_from=c_start,
+                        date_to=c_end,
+                        max_retries=max_retries,
+                        retry_backoff=effective_backoff,
+                        progress=emit,
+                    )
+                except httpx.TimeoutException:
+                    span_days = (c_end - c_start).days
+                    if span_days >= 1:
+                        mid = c_start + timedelta(days=span_days // 2)
+                        pending_chunks.appendleft((mid + timedelta(days=1), c_end))
+                        pending_chunks.appendleft((c_start, mid))
+                        emit(
+                            f"Chunk {c_start}..{c_end} timed out; splitting into "
+                            f"{c_start}..{mid} and {mid + timedelta(days=1)}..{c_end}"
+                        )
+                        continue
+                    raise
                 raw_rows = parse_ictrp_xml(xml_bytes)
                 parsed = [rec for row in raw_rows if (rec := parse_ictrp_row(row)) is not None]
                 kept, skipped = _filter_records(
@@ -617,7 +731,8 @@ async def run_who_ictrp_sync(
 
     except Exception as exc:
         logger.exception("WHO ICTRP sync failed")
-        error_text = f"{type(exc).__name__}: {exc}"
+        detail = str(exc).strip()
+        error_text = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
         summary.status = SyncStatus.FAILED
         summary.error = error_text
         async with session_factory() as session:

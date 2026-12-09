@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiSend } from '../api/client';
+import { apiDelete, apiGet, apiSend } from '../api/client';
 import {
   AdminOverviewResponseSchema,
   AiddPaperListResponseSchema,
@@ -12,12 +12,18 @@ import {
   DrugSummarySchema,
   EvidenceListResponseSchema,
   HealthResponseSchema,
+  IpBlacklistListResponseSchema,
+  IpBlacklistOutSchema,
+  IpUnbanResponseSchema,
   ManualArticleImportResponseSchema,
   RdEventListResponseSchema,
   RssImportResponseSchema,
+  SecurityEventListResponseSchema,
+  SecurityOverviewResponseSchema,
   TargetListResponseSchema,
   TrialDetailSchema,
   TrialListResponseSchema,
+  type IpBanCreateRequest,
   type ManualArticleImportRequest,
   type RssImportRequest,
 } from '../types/api';
@@ -304,5 +310,74 @@ export function useAiddPapers(params: AiddPapersParams = {}) {
         limit: params.limit ?? 30,
         offset: params.offset ?? 0,
       }),
+  });
+}
+
+export function useSecurityOverview() {
+  return useQuery({
+    queryKey: ['security', 'overview'],
+    queryFn: () => apiGet('/api/v1/admin/security/overview', SecurityOverviewResponseSchema),
+  });
+}
+
+export interface SecurityBlacklistParams {
+  activeOnly?: boolean;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function useSecurityBlacklist(params: SecurityBlacklistParams = {}) {
+  return useQuery({
+    queryKey: ['security', 'blacklist', params],
+    queryFn: () =>
+      apiGet('/api/v1/admin/security/blacklist', IpBlacklistListResponseSchema, {
+        active_only: params.activeOnly ?? true,
+        q: params.q,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+  });
+}
+
+export interface SecurityEventsParams {
+  ipAddress?: string;
+  eventType?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function useSecurityEvents(params: SecurityEventsParams = {}) {
+  return useQuery({
+    queryKey: ['security', 'events', params],
+    queryFn: () =>
+      apiGet('/api/v1/admin/security/events', SecurityEventListResponseSchema, {
+        ip_address: params.ipAddress,
+        event_type: params.eventType,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+  });
+}
+
+export function useBanIpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: IpBanCreateRequest) =>
+      apiSend('POST', '/api/v1/admin/security/blacklist', payload, IpBlacklistOutSchema),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['security'] });
+    },
+  });
+}
+
+export function useUnbanIpMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ipAddress: string) =>
+      apiDelete(`/api/v1/admin/security/blacklist/${encodeURIComponent(ipAddress)}`, IpUnbanResponseSchema),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['security'] });
+    },
   });
 }

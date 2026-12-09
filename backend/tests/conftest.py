@@ -11,6 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.config import settings
 from src.database import create_engine_and_session_factory, get_db
 from src.main import app
+from src.security.guard import security_guard
+
+_DEFAULT_TEST_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 
 @pytest.fixture
@@ -44,16 +50,27 @@ async def db_session(
 
 
 @pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+async def client(
+    session_factory: async_sessionmaker[AsyncSession],
+    db_session: AsyncSession,
+) -> AsyncIterator[AsyncClient]:
     """Provide an HTTPX AsyncClient wired to the FastAPI ASGI app."""
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
         yield db_session
 
+    security_guard.set_session_factory(session_factory)
+    security_guard.reset_memory_state()
     app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=app)
     try:
-        async with AsyncClient(transport=transport, base_url="http://test") as async_client:
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://test",
+            headers={"User-Agent": _DEFAULT_TEST_USER_AGENT},
+        ) as async_client:
             yield async_client
     finally:
         app.dependency_overrides.clear()
+        security_guard.reset_memory_state()
+        security_guard.reset_session_factory()

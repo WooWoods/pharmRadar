@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -311,3 +312,160 @@ async def test_who_ictrp_file_import_mode(
         rows = list((await session.execute(select(ClinicalTrial))).scalars())
         assert {row.nct_id for row in rows} == {"ChiCTR2600121800", "CTIS2025-522757-19-00"}
         assert SOURCE_CODE == "who_ictrp"
+
+
+@pytest.mark.usefixtures("seeded")
+async def test_who_ictrp_retries_transient_read_timeout(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    portal = FakeIctrpPortal(status="Recruiting")
+    search_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal search_calls
+        if request.method == "POST" and b"btnSearch=Search" in request.content:
+            search_calls += 1
+            if search_calls == 1:
+                raise httpx.ReadTimeout("simulated timeout", request=request)
+        return portal(request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    ) as client:
+        summary = await run_who_ictrp_sync(
+            session_factory,
+            client,
+            date_from=date(2026, 4, 1),
+            date_to=date(2026, 4, 7),
+            registry="ChiCTR",
+            exclude_nct=True,
+            interventional_only=True,
+            delay_seconds=0,
+            max_retries=2,
+            retry_backoff=0,
+        )
+
+    assert summary.status is SyncStatus.SUCCESS
+    assert search_calls == 2
+    assert summary.inserted == 1
+
+
+@pytest.mark.usefixtures("seeded")
+async def test_who_ictrp_bisects_timed_out_multi_day_chunk(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    portal = FakeIctrpPortal(status="Recruiting")
+    requested_ranges: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and b"btnSearch=Search" in request.content:
+            params = parse_qs(request.content.decode("utf-8"))
+            d_start = params["ctl00$ContentPlaceHolder1$txtDateStart"][0]
+            d_end = params["ctl00$ContentPlaceHolder1$txtDateEnd"][0]
+            requested_ranges.append((d_start, d_end))
+            if (d_start, d_end) == ("01/04/2026", "04/04/2026"):
+                raise httpx.ReadTimeout("window too large", request=request)
+        return portal(request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    ) as client:
+        summary = await run_who_ictrp_sync(
+            session_factory,
+            client,
+            date_from=date(2026, 4, 1),
+            date_to=date(2026, 4, 4),
+            registry="ChiCTR",
+            exclude_nct=True,
+            interventional_only=True,
+            chunk_days=7,
+            delay_seconds=0,
+            max_retries=2,
+            retry_backoff=0,
+        )
+
+    assert summary.status is SyncStatus.SUCCESS
+    assert summary.chunks == 2
+    assert requested_ranges == [
+        ("01/04/2026", "04/04/2026"),
+        ("01/04/2026", "04/04/2026"),
+        ("01/04/2026", "02/04/2026"),
+        ("03/04/2026", "04/04/2026"),
+    ]
+    assert summary.inserted == 1
+
+
+@pytest.mark.usefixtures("seeded")
+async def test_who_ictrp_single_day_timeout_fails_cleanly(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    portal = FakeIctrpPortal(status="Recruiting")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and b"btnSearch=Search" in request.content:
+            raise httpx.ReadTimeout("", request=request)
+        return portal(request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    ) as client:
+        summary = await run_who_ictrp_sync(
+            session_factory,
+            client,
+            date_from=date(2026, 4, 1),
+            date_to=date(2026, 4, 1),
+            registry="ChiCTR",
+            delay_seconds=0,
+            max_retries=2,
+            retry_backoff=0,
+        )
+
+    assert summary.status is SyncStatus.FAILED
+    assert summary.error == "ReadTimeout"
+
+
+@pytest.mark.usefixtures("seeded")
+async def test_who_ictrp_retries_transient_aspnet_error_page(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    portal = FakeIctrpPortal(status="Recruiting")
+    export_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal export_calls
+        if request.method == "POST" and b"butExportAllTrials" in request.content:
+            export_calls += 1
+            if export_calls == 1:
+                return httpx.Response(
+                    200,
+                    text=(
+                        "<html><head><title>Error Page</title></head>"
+                        "<body>Server error</body></html>"
+                    ),
+                    headers={"content-type": "text/html; charset=utf-8"},
+                )
+        return portal(request)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    ) as client:
+        summary = await run_who_ictrp_sync(
+            session_factory,
+            client,
+            date_from=date(2026, 4, 1),
+            date_to=date(2026, 4, 7),
+            registry="ChiCTR",
+            exclude_nct=True,
+            interventional_only=True,
+            delay_seconds=0,
+            max_retries=2,
+            retry_backoff=0,
+        )
+
+    assert summary.status is SyncStatus.SUCCESS
+    assert export_calls == 2
+    assert summary.inserted == 1

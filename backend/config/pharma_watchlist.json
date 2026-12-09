@@ -35,9 +35,9 @@
       "aliases": ["Merck", "Merck & Co.", "MSD", "默沙东"],
       "rss_feeds": [
         {
-          "name": "Merck Media News",
-          "url": "https://www.merck.com/media/news/feed/",
-          "channel": "official_ir",
+          "name": "Merck Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=MRK&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -57,9 +57,9 @@
       "aliases": ["AstraZeneca", "AZ", "阿斯利康"],
       "rss_feeds": [
         {
-          "name": "AstraZeneca Press Releases",
-          "url": "https://www.astrazeneca.com/media-centre/press-releases.rss.xml",
-          "channel": "official_ir",
+          "name": "AstraZeneca Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=AZN&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -79,9 +79,9 @@
       "aliases": ["Bristol Myers Squibb", "Bristol-Myers Squibb", "BMS", "百时美施贵宝"],
       "rss_feeds": [
         {
-          "name": "BMS News Releases",
-          "url": "https://news.bms.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "BMS Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=BMY&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -101,9 +101,9 @@
       "aliases": ["Pfizer", "Seagen", "辉瑞"],
       "rss_feeds": [
         {
-          "name": "Pfizer Press Releases",
-          "url": "https://www.pfizer.com/news/press-release/rss",
-          "channel": "official_ir",
+          "name": "Pfizer Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=PFE&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -145,9 +145,9 @@
       "aliases": ["Novartis", "诺华"],
       "rss_feeds": [
         {
-          "name": "Novartis Media Releases",
-          "url": "https://www.novartis.com/news/media-releases/rss.xml",
-          "channel": "official_ir",
+          "name": "Novartis Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVS&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -168,7 +168,7 @@
       "rss_feeds": [
         {
           "name": "AbbVie News Releases",
-          "url": "https://news.abbvie.com/rss/news-releases.xml",
+          "url": "https://news.abbvie.com/index.php?s=2429&pagetemplate=rss",
           "channel": "official_ir",
           "tier": "L3",
           "oncology_only": true,
@@ -189,9 +189,9 @@
       "aliases": ["Amgen", "安进"],
       "rss_feeds": [
         {
-          "name": "Amgen Press Releases",
-          "url": "https://www.amgen.com/newsroom/press-releases/rss",
-          "channel": "official_ir",
+          "name": "Amgen Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=AMGN&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -211,9 +211,9 @@
       "aliases": ["Gilead", "Gilead Sciences", "Kite", "吉利德"],
       "rss_feeds": [
         {
-          "name": "Gilead Press Releases",
-          "url": "https://www.gilead.com/news-and-press/press-room/press-releases/rss",
-          "channel": "official_ir",
+          "name": "Gilead Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=GILD&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -233,9 +233,9 @@
       "aliases": ["Moderna", "摩德纳"],
       "rss_feeds": [
         {
-          "name": "Moderna Investor News",
-          "url": "https://investors.modernatx.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "Moderna Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=MRNA&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -257,9 +257,9 @@
       "aliases": ["BeiGene", "BeOne Medicines", "百济神州"],
       "rss_feeds": [
         {
-          "name": "BeOne Medicines Investor News",
-          "url": "https://ir.beonemedicines.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "BeOne Medicines Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=ONC&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -323,9 +323,9 @@
       "aliases": ["Summit Therapeutics"],
       "rss_feeds": [
         {
-          "name": "Summit Therapeutics News",
-          "url": "https://www.smmttx.com/feed/",
-          "channel": "official_ir",
+          "name": "Summit Therapeutics Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=SMMT&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -346,7 +346,7 @@
       "rss_feeds": [
         {
           "name": "Roche Media Releases",
-          "url": "https://www.roche.com/rss/media-releases.xml",
+          "url": "https://www.roche.com/med_news_xml.xml",
           "channel": "official_ir",
           "tier": "L3",
           "oncology_only": true,
@@ -367,9 +367,9 @@
       "aliases": ["Daiichi Sankyo", "第一三共"],
       "rss_feeds": [
         {
-          "name": "Daiichi Sankyo News",
-          "url": "https://www.daiichisankyo.com/rss/news.xml",
-          "channel": "official_ir",
+          "name": "Daiichi Sankyo Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=4568.T&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -392,7 +392,7 @@
       "rss_feeds": [
         {
           "name": "Hengrui Oncology Newswire",
-          "url": "https://news.google.com/rss/search?q=%22Hengrui%22+(oncology+OR+cancer+OR+ADC+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=600276.SS&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
@@ -425,7 +425,7 @@
       "rss_feeds": [
         {
           "name": "Innovent Biologics Newswire",
-          "url": "https://news.google.com/rss/search?q=%22Innovent+Biologics%22+(oncology+OR+cancer+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=1801.HK&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
@@ -458,7 +458,7 @@
       "rss_feeds": [
         {
           "name": "Akeso Biopharma Newswire",
-          "url": "https://news.google.com/rss/search?q=%22Akeso%22+(ivonescimab+OR+oncology+OR+cancer+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=9926.HK&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
@@ -491,7 +491,7 @@
       "rss_feeds": [
         {
           "name": "Kelun-Biotech Newswire",
-          "url": "https://news.google.com/rss/search?q=%22Kelun-Biotech%22+OR+%22Kelun+Biotech%22+(oncology+OR+ADC+OR+Phase+OR+FDA+OR+NMPA)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=6990.HK&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
@@ -524,9 +524,9 @@
       "aliases": ["Recursion", "Recursion Pharmaceuticals", "Exscientia"],
       "rss_feeds": [
         {
-          "name": "Recursion Investor News",
-          "url": "https://ir.recursion.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "Recursion Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=RXRX&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -548,9 +548,9 @@
       "aliases": ["Relay Therapeutics", "RelayTx"],
       "rss_feeds": [
         {
-          "name": "Relay Therapeutics Investor News",
-          "url": "https://ir.relaytx.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "Relay Therapeutics Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=RLAY&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -572,9 +572,9 @@
       "aliases": ["Schrödinger", "Schrodinger", "薛定谔"],
       "rss_feeds": [
         {
-          "name": "Schrödinger Investor News",
-          "url": "https://ir.schrodinger.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "Schrödinger Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=SDGR&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -596,9 +596,9 @@
       "aliases": ["Absci", "Absci Corporation"],
       "rss_feeds": [
         {
-          "name": "Absci Investor News",
-          "url": "https://investors.absci.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "Absci Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=ABSI&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -620,9 +620,9 @@
       "aliases": ["AbCellera", "AbCellera Biologics"],
       "rss_feeds": [
         {
-          "name": "AbCellera Investor News",
-          "url": "https://investors.abcellera.com/rss/news-releases.xml",
-          "channel": "official_ir",
+          "name": "AbCellera Headline Newswire",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=ABCL&region=US&lang=en-US",
+          "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
           "enabled": true
@@ -645,7 +645,7 @@
       "rss_feeds": [
         {
           "name": "Insilico Medicine Newswire",
-          "url": "https://news.google.com/rss/search?q=%22Insilico+Medicine%22+(oncology+OR+cancer+OR+Phase+OR+FDA+OR+collaboration+OR+partnership)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=3696.HK&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,
@@ -680,7 +680,7 @@
       "rss_feeds": [
         {
           "name": "XtalPi Newswire",
-          "url": "https://news.google.com/rss/search?q=%22XtalPi%22+(oncology+OR+cancer+OR+AI+OR+drug+OR+collaboration+OR+partnership)&hl=en-US&gl=US&ceid=US:en",
+          "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=2228.HK&region=US&lang=en-US",
           "channel": "newswire_rss",
           "tier": "L3",
           "oncology_only": true,

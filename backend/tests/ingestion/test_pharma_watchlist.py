@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.drugs.constants import EntityType
 from src.drugs.models import Organization
 from src.ingestion.constants import SyncStatus
+from src.ingestion.importer import sync_rss_feed
 from src.ingestion.pharma_news import run_pharma_news_sync
 from src.ingestion.pharma_watchlist import (
     DEFAULT_WATCHLIST_PATH,
@@ -77,6 +78,10 @@ def test_default_watchlist_contains_global_and_asian_leaders() -> None:
 
     selected = get_rss_targets(entries, codes=["roche", "daiichi_sankyo"])
     assert {entry.code for entry, _ in selected} == {"roche", "daiichi_sankyo"}
+
+    all_rss = get_rss_targets(entries)
+    assert all_rss
+    assert all("news.google.com" not in feed.url for _, feed in all_rss)
 
 
 async def test_upsert_watchlist_organizations_idempotent(
@@ -389,3 +394,97 @@ async def test_pharma_news_sync_partial_filtering_and_idempotency(
             .all()
         )
         assert len(pub_links) == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_rss_feed_retries_429_and_succeeds(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    rss_xml = """\ufeff  <?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>RetryTest</title>
+      <item>
+        <title>Positive Phase 3 oncology ADC study results</title>
+        <link>https://mock.local/retry-adc</link>
+        <description>Durable response in solid tumor patients.</description>
+        <pubDate>Thu, 03 Dec 2026 08:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>"""
+
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        assert "application/rss+xml" in request.headers.get("accept", "")
+        if attempts == 1:
+            return httpx.Response(429, text="Too Many Requests")
+        return httpx.Response(200, text=rss_xml)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        async with session_factory() as session:
+            res = await sync_rss_feed(
+                session,
+                client,
+                feed_url="https://mock.local/retry.xml",
+                source_name="RetryFeed",
+                evidence_tier=EvidenceTier.L3,
+                oncology_only=True,
+                backoff_base=0.0,
+            )
+
+    assert attempts == 2
+    assert res.items_parsed == 1
+    assert res.matched_oncology == 1
+    assert res.created == 1
+
+
+@pytest.mark.asyncio
+async def test_pharma_news_sync_logs_exception_class_on_empty_error_message(
+    session_factory: async_sessionmaker[AsyncSession],
+    tmp_path: Path,
+) -> None:
+    watchlist_file = tmp_path / "timeout_rss.json"
+    watchlist_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "companies": [
+                    {
+                        "code": "hengrui",
+                        "name": "Jiangsu Hengrui Pharmaceuticals",
+                        "market": "CN",
+                        "country": "CN",
+                        "priority": "P0",
+                        "rss_feeds": [
+                            {
+                                "name": "Hengrui Feed",
+                                "url": "https://mock.local/hengrui.xml",
+                                "channel": "newswire_rss",
+                                "tier": "L3",
+                                "oncology_only": True,
+                                "enabled": True,
+                            }
+                        ],
+                        "enabled": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(timeout_handler)) as client:
+        summary = await run_pharma_news_sync(
+            session_factory,
+            client,
+            watchlist_path=watchlist_file,
+        )
+
+    assert summary.status is SyncStatus.FAILED
+    assert summary.feeds_failed == 1
+    assert len(summary.errors) == 1
+    assert "ConnectTimeout" in summary.errors[0]
+    assert not summary.errors[0].endswith(": ")

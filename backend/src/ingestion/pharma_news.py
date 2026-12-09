@@ -141,9 +141,17 @@ async def run_pharma_news_sync(
             except Exception as exc:
                 await session.rollback()
                 feeds_failed += 1
-                err_msg = f"{entry.code} ({feed.url}): {type(exc).__name__}: {exc}"
+                detail = (
+                    f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+                )
+                err_msg = f"{entry.code} ({feed.url}): {detail}"
                 errors.append(err_msg)
-                logger.warning("Pharma RSS sync failed for %s: %s", entry.code, exc)
+                logger.warning(
+                    "Pharma RSS sync failed for %s (%s): %s",
+                    entry.code,
+                    feed.url,
+                    detail,
+                )
 
     if feeds_failed == len(targets):
         final_status = SyncStatus.FAILED
