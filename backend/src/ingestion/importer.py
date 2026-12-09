@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import re
 import xml.etree.ElementTree as ET
@@ -27,6 +28,11 @@ _RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _RSS1_NS = "http://purl.org/rss/1.0/"
 _DC_NS = "http://purl.org/dc/elements/1.1/"
 _PRISM_NS = "http://purl.org/rss/1.0/modules/prism/"
+
+_RSS_RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
+_RSS_ACCEPT_HEADER = (
+    "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+)
 
 ONCOLOGY_KEYWORDS: tuple[str, ...] = (
     "cancer",
@@ -148,7 +154,7 @@ def _extract_doi(raw: str) -> str:
 
 def parse_feed_xml(xml_text: str) -> list[dict[str, str]]:
     """Parse RSS 2.0, Atom, or RDF 1.0 XML text into normalized item dicts."""
-    root = ET.fromstring(xml_text)
+    root = ET.fromstring(xml_text.lstrip("\ufeff").strip())
     items: list[dict[str, str]] = []
 
     # RSS 2.0: <rss><channel><item>...</item></channel></rss>
@@ -491,6 +497,58 @@ async def import_manual_article(
     )
 
 
+async def _fetch_rss_with_retry(
+    client: httpx.AsyncClient,
+    feed_url: str,
+    *,
+    max_retries: int = 2,
+    backoff_base: float = 0.5,
+) -> httpx.Response:
+    """GET an RSS/Atom feed with Accept header and bounded retry on 429/502-504/transport."""
+    last_error: Exception | None = None
+    for attempt in range(max_retries + 1):
+        retry_after: float | None = None
+        try:
+            resp = await client.get(
+                feed_url,
+                headers={"Accept": _RSS_ACCEPT_HEADER},
+                follow_redirects=True,
+                timeout=30.0,
+            )
+            if resp.status_code in _RSS_RETRYABLE_STATUS_CODES:
+                raw_retry = resp.headers.get("Retry-After")
+                if raw_retry:
+                    try:
+                        retry_after = min(max(float(raw_retry), 0.0), 5.0)
+                    except ValueError:
+                        retry_after = None
+                raise httpx.HTTPStatusError(
+                    f"retryable status {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
+                )
+            resp.raise_for_status()
+            return resp
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in _RSS_RETRYABLE_STATUS_CODES:
+                raise
+            last_error = exc
+        except httpx.TransportError as exc:
+            last_error = exc
+
+        if attempt < max_retries:
+            delay = (
+                retry_after
+                if retry_after is not None
+                else backoff_base * (2**attempt)
+            )
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    assert last_error is not None
+    raise last_error
+
+
 async def sync_rss_feed(
     session: AsyncSession,
     client: httpx.AsyncClient,
@@ -501,10 +559,16 @@ async def sync_rss_feed(
     oncology_only: bool = True,
     use_llm: bool = False,
     organization_id: int | None = None,
+    max_retries: int = 2,
+    backoff_base: float = 0.5,
 ) -> RssSyncResult:
     """Fetch an RSS/Atom XML feed and import oncology-relevant items idempotently."""
-    resp = await client.get(feed_url, follow_redirects=True, timeout=30.0)
-    resp.raise_for_status()
+    resp = await _fetch_rss_with_retry(
+        client,
+        feed_url,
+        max_retries=max_retries,
+        backoff_base=backoff_base,
+    )
     entries = parse_feed_xml(resp.text)
 
     alias_terms: list[str] = []

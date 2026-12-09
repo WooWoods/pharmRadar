@@ -42,8 +42,10 @@ from src.ingestion.sec_edgar import run_sec_edgar_sync
 from src.ingestion.seeder import seed_sources_from_excel
 from src.ingestion.ttd import run_ttd_import
 from src.ingestion.who_ictrp import (
+    DEFAULT_CHUNK_DAYS,
     DEFAULT_CONDITION_QUERY,
     DEFAULT_DELAY_SECONDS,
+    DEFAULT_HTTP_TIMEOUT,
     run_who_ictrp_sync,
 )
 from src.intelligence.constants import EvidenceTier
@@ -865,11 +867,12 @@ async def _run_who_ictrp(
     exclude_nct: bool,
     interventional_only: bool,
     file: Path | None,
+    chunk_days: int,
     delay: float,
 ) -> int:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(
-        timeout=90.0,
+        timeout=DEFAULT_HTTP_TIMEOUT,
         follow_redirects=True,
         headers={"User-Agent": "Mozilla/5.0"},
     ) as client:
@@ -886,6 +889,7 @@ async def _run_who_ictrp(
                 exclude_nct=exclude_nct,
                 interventional_only=interventional_only,
                 file_path=file,
+                chunk_days=chunk_days,
                 delay_seconds=delay,
                 progress=typer.echo,
             )
@@ -951,6 +955,14 @@ def sync_who_ictrp(
         Path | None,
         typer.Option("--file", help="Import from a local WHO ICTRP XML or CSV export file."),
     ] = None,
+    chunk_days: Annotated[
+        int,
+        typer.Option(
+            "--chunk-days",
+            min=1,
+            help="Days per WHO ICTRP search chunk (auto-splits on timeout).",
+        ),
+    ] = DEFAULT_CHUNK_DAYS,
     delay: Annotated[
         float,
         typer.Option("--delay", min=0.0, help="Seconds to wait between date chunks."),
@@ -969,6 +981,7 @@ def sync_who_ictrp(
                 exclude_nct=exclude_nct,
                 interventional_only=interventional_only,
                 file=file,
+                chunk_days=chunk_days,
                 delay=delay,
             )
         )
