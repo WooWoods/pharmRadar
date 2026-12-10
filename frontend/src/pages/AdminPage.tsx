@@ -245,6 +245,8 @@ export function AdminPage() {
               <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">精选肿瘤信源注册表</h2>
                 <select
+                  id="admin-source-level"
+                  name="source_level"
                   aria-label="采集级别筛选"
                   value={levelFilter}
                   onChange={(e) => setLevelFilter(e.target.value)}
@@ -316,6 +318,7 @@ export function AdminPage() {
                   <label htmlFor="article-title" className="block text-[13px] font-medium text-slate-ink mb-1">文章标题 *</label>
                   <input
                     id="article-title"
+                    name="article_title"
                     type="text"
                     required
                     minLength={2}
@@ -329,6 +332,7 @@ export function AdminPage() {
                   <label htmlFor="article-source" className="block text-[13px] font-medium text-slate-ink mb-1">来源名称</label>
                   <input
                     id="article-source"
+                    name="article_source"
                     type="text"
                     value={articleSource}
                     onChange={(e) => setArticleSource(e.target.value)}
@@ -342,6 +346,7 @@ export function AdminPage() {
                   <label htmlFor="article-url" className="block text-[13px] font-medium text-slate-ink mb-1">原文链接（可选）</label>
                   <input
                     id="article-url"
+                    name="article_url"
                     type="url"
                     value={articleUrl}
                     onChange={(e) => setArticleUrl(e.target.value)}
@@ -353,6 +358,7 @@ export function AdminPage() {
                   <label htmlFor="article-tier" className="block text-[13px] font-medium text-slate-ink mb-1">证据等级</label>
                   <select
                     id="article-tier"
+                    name="article_tier"
                     value={articleTier}
                     onChange={(e) => setArticleTier(e.target.value as 'L1' | 'L2' | 'L3' | 'L4')}
                     className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px]"
@@ -369,6 +375,7 @@ export function AdminPage() {
                 <label htmlFor="article-content" className="block text-[13px] font-medium text-slate-ink mb-1">正文 / 核心数据片段 *</label>
                 <textarea
                   id="article-content"
+                  name="article_content"
                   rows={4}
                   required
                   minLength={5}
@@ -381,6 +388,8 @@ export function AdminPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 text-[13px] text-slate-muted cursor-pointer">
                   <input
+                    id="article-use-llm"
+                    name="article_use_llm"
                     type="checkbox"
                     checked={articleUseLlm}
                     onChange={(e) => setArticleUseLlm(e.target.checked)}
@@ -409,6 +418,7 @@ export function AdminPage() {
                   <label htmlFor="rss-url" className="block text-[13px] font-medium text-slate-ink mb-1">RSS / Atom XML 地址 *</label>
                   <input
                     id="rss-url"
+                    name="rss_url"
                     type="url"
                     required
                     minLength={8}
@@ -424,6 +434,7 @@ export function AdminPage() {
                     <label htmlFor="rss-source" className="block text-[13px] font-medium text-slate-ink mb-1">信源名称</label>
                     <input
                       id="rss-source"
+                      name="rss_source"
                       type="text"
                       value={rssSource}
                       onChange={(e) => setRssSource(e.target.value)}
@@ -434,6 +445,7 @@ export function AdminPage() {
                     <label htmlFor="rss-tier" className="block text-[13px] font-medium text-slate-ink mb-1">证据等级</label>
                     <select
                       id="rss-tier"
+                      name="rss_tier"
                       value={rssTier}
                       onChange={(e) => setRssTier(e.target.value as 'L1' | 'L2' | 'L3' | 'L4')}
                       className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px]"
@@ -448,6 +460,8 @@ export function AdminPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-hairline-border">
                 <label className="inline-flex items-center gap-2 text-[13px] text-slate-muted cursor-pointer">
                   <input
+                    id="rss-oncology-only"
+                    name="rss_oncology_only"
                     type="checkbox"
                     checked={rssOncologyOnly}
                     onChange={(e) => setRssOncologyOnly(e.target.checked)}
@@ -593,6 +607,7 @@ export function AdminPage() {
                   </label>
                   <input
                     id="ban-ip"
+                    name="ban_ip"
                     type="text"
                     required
                     value={banIpInput}
@@ -608,6 +623,7 @@ export function AdminPage() {
                   </label>
                   <select
                     id="ban-duration"
+                    name="ban_duration"
                     value={banDuration}
                     onChange={(e) => setBanDuration(e.target.value)}
                     className="w-full rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px]"
@@ -625,6 +641,7 @@ export function AdminPage() {
                   </label>
                   <input
                     id="ban-reason"
+                    name="ban_reason"
                     type="text"
                     required
                     value={banReason}
@@ -650,6 +667,8 @@ export function AdminPage() {
                 <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">IP 黑名单</h2>
                 <label className="inline-flex items-center gap-2 text-[13px] text-slate-muted cursor-pointer">
                   <input
+                    id="blacklist-active-only"
+                    name="blacklist_active_only"
                     type="checkbox"
                     checked={blacklistActiveOnly}
                     onChange={(e) => setBlacklistActiveOnly(e.target.checked)}

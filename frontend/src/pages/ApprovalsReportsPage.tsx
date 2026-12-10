@@ -202,6 +202,8 @@ export function ApprovalsReportsPage() {
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">头部药企一手披露监控清单</h2>
               <select
+                id="watchlist-market-filter"
+                name="market_filter"
                 aria-label="药企市场筛选"
                 value={marketFilter}
                 onChange={(e) => setMarketFilter(e.target.value)}

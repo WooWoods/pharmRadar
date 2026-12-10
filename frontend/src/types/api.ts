@@ -13,6 +13,12 @@ export const HealthResponseSchema = z.object({
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
+export const ChatStatusResponseSchema = z.object({
+  configured: z.boolean(),
+  model: z.string(),
+});
+export type ChatStatusResponse = z.infer<typeof ChatStatusResponseSchema>;
+
 export const TargetLinkOutSchema = z.object({
   id: z.number(),
   hgnc_symbol: z.string(),

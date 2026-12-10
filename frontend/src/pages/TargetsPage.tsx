@@ -75,6 +75,8 @@ export function TargetsPage() {
               strokeWidth={1.5}
             />
             <input
+              id="targets-search"
+              name="targets_search"
               type="text"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -107,6 +109,8 @@ export function TargetsPage() {
 
           <label className="inline-flex items-center gap-2 text-[13px] text-slate-ink cursor-pointer select-none">
             <input
+              id="targets-enriched-only"
+              name="enriched_only"
               type="checkbox"
               checked={enrichedOnly}
               onChange={(e) => setEnrichedOnly(e.target.checked)}

@@ -6,11 +6,26 @@ import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import {
   EmptyState,
   ErrorState,
+  PaginationBar,
   StatusBadge,
   TableSkeleton,
 } from '../components/ui/AsyncState';
 import { getPhaseVariant } from '../components/ui/statusVariants';
 import { useTrialDetail, useTrials } from '../hooks/usePharmQueries';
+
+const PAGE_SIZE = 60;
+
+const TRIAL_STATUS_LABELS: Record<string, string> = {
+  RECRUITING: '招募中',
+  NOT_YET_RECRUITING: '尚未招募',
+  ACTIVE_NOT_RECRUITING: '停招随访',
+  COMPLETED: '已完成',
+  ENROLLING_BY_INVITATION: '受邀入组',
+  SUSPENDED: '已暂停',
+  TERMINATED: '已终止',
+  WITHDRAWN: '已撤回',
+  UNKNOWN: '未知',
+};
 
 export function TrialsPage() {
   const location = useLocation();
@@ -24,6 +39,7 @@ export function TrialsPage() {
   const [phaseFilter, setPhaseFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [resultsFilter, setResultsFilter] = useState<'ALL' | 'YES' | 'NO'>('ALL');
+  const [offset, setOffset] = useState(0);
   const [selectedNct, setSelectedNct] = useState<string | null>(searchParams.get('nct'));
 
   useEffect(() => {
@@ -40,13 +56,21 @@ export function TrialsPage() {
 
   const hasResultsParam =
     resultsFilter === 'ALL' ? undefined : resultsFilter === 'YES';
+  const hasFilter = Boolean(
+    debouncedQ || phaseFilter || statusFilter || hasResultsParam !== undefined,
+  );
+
+  useEffect(() => {
+    setOffset(0);
+  }, [debouncedQ, phaseFilter, statusFilter, resultsFilter]);
 
   const trialsQuery = useTrials({
     q: debouncedQ || undefined,
     phase: phaseFilter || undefined,
     overallStatus: statusFilter || undefined,
     hasResults: hasResultsParam,
-    limit: 60,
+    limit: PAGE_SIZE,
+    offset,
   });
 
   const items = trialsQuery.data?.items ?? [];
@@ -104,7 +128,10 @@ export function TrialsPage() {
         <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search className="w-4 h-4 text-slate-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
+            id="trials-search"
+            name="trials_search"
             type="search"
+            aria-label="搜索 NCT 编号前缀、试验标题或申办方"
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -118,6 +145,8 @@ export function TrialsPage() {
         </div>
 
         <select
+          id="trials-phase-filter"
+          name="phase_filter"
           aria-label="临床阶段筛选"
           value={phaseFilter}
           onChange={(e) => setPhaseFilter(e.target.value)}
@@ -131,6 +160,8 @@ export function TrialsPage() {
         </select>
 
         <select
+          id="trials-status-filter"
+          name="status_filter"
           aria-label="招募状态筛选"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -177,65 +208,83 @@ export function TrialsPage() {
             {trialsQuery.isLoading ? (
               <TableSkeleton rows={8} cols={5} />
             ) : trialsQuery.isError ? (
-              <ErrorState message={trialsQuery.error.message} onRetry={() => void trialsQuery.refetch()} />
+              <ErrorState
+                message={trialsQuery.error.message}
+                error={trialsQuery.error}
+                onRetry={() => void trialsQuery.refetch()}
+              />
             ) : items.length === 0 ? (
               <EmptyState title="未找到匹配的临床试验" />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-lab-canvas border-b border-hairline-border">
-                    <tr>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">NCT 编号</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">试验标题与申办方</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">阶段</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">招募状态</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">入组</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">更新日期</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-hairline-border">
-                    {items.map((tr) => {
-                      const active = activeNct === tr.nct_id;
-                      return (
-                        <tr
-                          key={tr.nct_id}
-                          onClick={() => setSelectedNct(tr.nct_id)}
-                          className={`cursor-pointer transition-colors duration-150 ease-out ${
-                            active ? 'bg-light-primary-container' : 'hover:bg-lab-canvas'
-                          }`}
-                        >
-                          <td className="px-3 py-2.5 font-mono text-[13px] text-deep-teal font-medium tabular-nums whitespace-nowrap">
-                            {tr.nct_id}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="text-[13px] font-medium text-slate-ink line-clamp-1">{tr.brief_title}</div>
-                            <div className="text-[12px] text-slate-muted truncate">{tr.lead_sponsor_name ?? '—'}</div>
-                          </td>
-                          <td className="px-3 py-2.5 text-[13px] whitespace-nowrap">{tr.phase ?? '—'}</td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">
-                            <StatusBadge
-                              label={tr.overall_status ?? '未知'}
-                              variant={getPhaseVariant(tr.overall_status)}
-                            />
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
-                            {tr.enrollment_count ?? '—'}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-[13px] text-slate-muted tabular-nums whitespace-nowrap">
-                            {tr.last_update_posted_date ?? '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full table-fixed text-left border-collapse">
+                    <thead className="bg-lab-canvas border-b border-hairline-border">
+                      <tr>
+                        <th scope="col" className="w-[116px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">NCT 编号</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">试验标题与申办方</th>
+                        <th scope="col" className="w-[104px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">阶段</th>
+                        <th scope="col" className="w-[96px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">招募状态</th>
+                        <th scope="col" className="w-[68px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">入组</th>
+                        <th scope="col" className="hidden 2xl:table-cell w-[100px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">更新日期</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border">
+                      {items.map((tr) => {
+                        const active = activeNct === tr.nct_id;
+                        const statusLabel = tr.overall_status
+                          ? (TRIAL_STATUS_LABELS[tr.overall_status] ?? tr.overall_status)
+                          : '未知';
+                        return (
+                          <tr
+                            key={tr.nct_id}
+                            onClick={() => setSelectedNct(tr.nct_id)}
+                            className={`cursor-pointer transition-colors duration-150 ease-out ${
+                              active ? 'bg-light-primary-container' : 'hover:bg-lab-canvas'
+                            }`}
+                          >
+                            <td className="px-3 py-2.5 font-mono text-[13px] text-deep-teal font-medium tabular-nums whitespace-nowrap">
+                              {tr.nct_id}
+                            </td>
+                            <td className="px-3 py-2.5 min-w-0">
+                              <div className="text-[13px] font-medium text-slate-ink truncate">{tr.brief_title}</div>
+                              <div className="text-[12px] text-slate-muted truncate">{tr.lead_sponsor_name ?? '—'}</div>
+                            </td>
+                            <td className="px-3 py-2.5 text-[12px] truncate" title={tr.phase ?? undefined}>
+                              {tr.phase ?? '—'}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap" title={tr.overall_status ?? undefined}>
+                              <StatusBadge
+                                label={statusLabel}
+                                variant={getPhaseVariant(tr.overall_status)}
+                              />
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
+                              {tr.enrollment_count ?? '—'}
+                            </td>
+                            <td className="hidden 2xl:table-cell px-3 py-2.5 text-right font-mono text-[13px] text-slate-muted tabular-nums whitespace-nowrap">
+                              {tr.last_update_posted_date ?? '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  offset={offset}
+                  limit={PAGE_SIZE}
+                  total={trialsQuery.data?.total ?? 0}
+                  hasFilter={hasFilter}
+                  onPageChange={setOffset}
+                />
+              </>
             )}
           </section>
         </main>
 
         {/* Right Trial Detail & Changelog Inspector */}
-        <aside className="w-full xl:w-[400px] shrink-0 bg-panel-white border-t xl:border-t-0 xl:border-l border-hairline-border p-5 flex flex-col gap-5">
+        <aside className="w-full xl:w-[360px] 2xl:w-[400px] shrink-0 bg-panel-white border-t xl:border-t-0 xl:border-l border-hairline-border p-5 flex flex-col gap-5">
           {!activeNct ? (
             <EmptyState title="未选中临床试验" description="点击左侧试验行即可查看详情与字段变更时间轴。" />
           ) : detailQuery.isLoading ? (

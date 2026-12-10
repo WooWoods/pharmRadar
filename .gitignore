@@ -36,6 +36,9 @@ backend/data/reports/
 我建了一个全球抗癌药研发情报系统.html
 我建了一个全球抗癌药研发情报系统_files/
 
+# Cloned third-party project (own git repo)
+chatui/
+
 # OS / IDE
 .DS_Store
 Thumbs.db

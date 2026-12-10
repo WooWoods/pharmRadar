@@ -3,7 +3,7 @@ import time
 from datetime import date
 from typing import Any
 
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.approvals import models as approval_models
@@ -62,6 +62,16 @@ def _ai_doc_subquery() -> Any:
     )
 
 
+def ai_org_drug_subquery() -> Any:
+    """Drugs linked to an AI_BIOTECH organization; shared with agent tools."""
+    return _ai_org_drug_subquery()
+
+
+async def count_stmt(session: AsyncSession, stmt: Any) -> int:
+    """Row count of a SELECT; shared with agent tools."""
+    return await _count_subquery(session, stmt)
+
+
 async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
     """Compute global oncology dashboard metrics and chart series via SQL aggregation."""
     cache_key = str(session.bind.url) if session.bind is not None else "default"
@@ -111,7 +121,22 @@ async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
             .order_by(desc(func.count(trial_models.ClinicalTrial.id)))
         )
     ).all()
-    phase_dist = [{"name": row[0], "value": int(row[1])} for row in phase_rows]
+    raw_phase_dist = [{"name": row[0], "value": int(row[1])} for row in phase_rows]
+    if len(raw_phase_dist) > 8:
+        top_phases = raw_phase_dist[:8]
+        tail_sum = sum(item["value"] for item in raw_phase_dist[8:])
+        existing_other = next(
+            (item for item in top_phases if item["name"].upper() in {"OTHER", "OTHERS"}),
+            None,
+        )
+        if existing_other is not None:
+            existing_other["name"] = "OTHER"
+            existing_other["value"] += tail_sum
+        elif tail_sum > 0:
+            top_phases.append({"name": "OTHER", "value": tail_sum})
+        phase_dist = top_phases
+    else:
+        phase_dist = raw_phase_dist
 
     modality_rows = (
         await session.execute(
@@ -217,7 +242,7 @@ async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
     return payload
 
 
-async def search_drugs_portal(
+async def filtered_drug_stmt(
     session: AsyncSession,
     *,
     q: str | None = None,
@@ -226,10 +251,12 @@ async def search_drugs_portal(
     target_symbol: str | None = None,
     review_status: str | None = None,
     ai_pharma_only: bool = False,
-    limit: int = 30,
-    offset: int = 0,
-) -> tuple[int, list[dict[str, Any]]]:
-    """Search drugs combining SQLite FTS5, entity_alias normalized lookup, and target filter."""
+) -> Any:
+    """Build the drug SELECT with search and facet filters applied.
+
+    Shared by the portal search and by agent tools that aggregate over the same
+    filtered population, so both always agree on what a filter means.
+    """
     stmt = select(drug_models.Drug)
 
     if q and q.strip():
@@ -291,7 +318,34 @@ async def search_drugs_portal(
             .where(func.upper(drug_models.Target.hgnc_symbol) == target_symbol.strip().upper())
         )
 
+    return stmt
+
+
+async def search_drugs_portal(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    modality: str | None = None,
+    phase: str | None = None,
+    target_symbol: str | None = None,
+    review_status: str | None = None,
+    ai_pharma_only: bool = False,
+    limit: int = 30,
+    offset: int = 0,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Search drugs combining SQLite FTS5, entity_alias normalized lookup, and target filter."""
+    stmt = await filtered_drug_stmt(
+        session,
+        q=q,
+        modality=modality,
+        phase=phase,
+        target_symbol=target_symbol,
+        review_status=review_status,
+        ai_pharma_only=ai_pharma_only,
+    )
+
     total = await _count_subquery(session, stmt)
+    ai_org_drug_subq = _ai_org_drug_subquery()
 
     trial_cnt_sub = (
         select(
@@ -361,17 +415,22 @@ async def search_drugs_portal(
     return total, items
 
 
-async def search_trials_portal(
+async def filtered_trial_stmt(
     session: AsyncSession,
     *,
     q: str | None = None,
     phase: str | None = None,
     overall_status: str | None = None,
     has_results: bool | None = None,
-    limit: int = 30,
-    offset: int = 0,
-) -> tuple[int, list[trial_models.ClinicalTrial]]:
-    """Search clinical trials using NCT prefix or SQLite FTS5 matching."""
+    drug: str | None = None,
+    target_symbol: str | None = None,
+) -> Any:
+    """Build the clinical trial SELECT with search and facet filters applied.
+
+    Shared by the portal search and by agent tools that aggregate over the same
+    filtered population. `drug` and `target_symbol` narrow trials through the
+    trial_drug / drug_target links and are only used by agent tools.
+    """
     stmt = select(trial_models.ClinicalTrial)
 
     if q and q.strip():
@@ -393,10 +452,7 @@ async def search_trials_portal(
                         )
                     ).scalars()
                 )
-                if matched_ids:
-                    stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
-                else:
-                    return 0, []
+                stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
             else:
                 pattern = f"%{cleaned}%"
                 stmt = stmt.where(
@@ -410,6 +466,65 @@ async def search_trials_portal(
         stmt = stmt.where(trial_models.ClinicalTrial.overall_status == overall_status)
     if has_results is not None:
         stmt = stmt.where(trial_models.ClinicalTrial.has_results.is_(has_results))
+    if drug and drug.strip():
+        stmt = stmt.where(
+            exists(
+                select(1)
+                .select_from(trial_models.TrialDrug)
+                .join(
+                    drug_models.Drug,
+                    drug_models.Drug.id == trial_models.TrialDrug.drug_id,
+                )
+                .where(
+                    trial_models.TrialDrug.clinical_trial_id
+                    == trial_models.ClinicalTrial.id,
+                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%"),
+                )
+            )
+        )
+    if target_symbol and target_symbol.strip():
+        stmt = stmt.where(
+            exists(
+                select(1)
+                .select_from(trial_models.TrialDrug)
+                .join(
+                    drug_models.DrugTarget,
+                    drug_models.DrugTarget.drug_id == trial_models.TrialDrug.drug_id,
+                )
+                .join(
+                    drug_models.Target,
+                    drug_models.Target.id == drug_models.DrugTarget.target_id,
+                )
+                .where(
+                    trial_models.TrialDrug.clinical_trial_id
+                    == trial_models.ClinicalTrial.id,
+                    func.upper(drug_models.Target.hgnc_symbol)
+                    == target_symbol.strip().upper(),
+                )
+            )
+        )
+
+    return stmt
+
+
+async def search_trials_portal(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    phase: str | None = None,
+    overall_status: str | None = None,
+    has_results: bool | None = None,
+    limit: int = 30,
+    offset: int = 0,
+) -> tuple[int, list[trial_models.ClinicalTrial]]:
+    """Search clinical trials using NCT prefix or SQLite FTS5 matching."""
+    stmt = await filtered_trial_stmt(
+        session,
+        q=q,
+        phase=phase,
+        overall_status=overall_status,
+        has_results=has_results,
+    )
 
     total = await _count_subquery(session, stmt)
     items = list(
@@ -530,9 +645,7 @@ async def get_ai_pharma_event_ids(
         ai_doc_ids = set(
             (
                 await session.execute(
-                    _ai_doc_subquery().where(
-                        intelligence_models.DocEntityLink.doc_id.in_(doc_ids)
-                    )
+                    _ai_doc_subquery().where(intelligence_models.DocEntityLink.doc_id.in_(doc_ids))
                 )
             ).scalars()
         )

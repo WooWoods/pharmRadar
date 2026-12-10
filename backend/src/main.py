@@ -10,7 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from src.agent import router as agent_router
 from src.approvals import router as approvals_router
+from src.chat import router as chat_router
 from src.config import Environment, settings
 from src.database import DbDep, engine
 from src.drugs import router as drugs_router
@@ -86,6 +88,8 @@ def create_app() -> FastAPI:
     application.include_router(trials_router.router)
     application.include_router(approvals_router.router)
     application.include_router(intelligence_router.router)
+    application.include_router(chat_router.router)
+    application.include_router(agent_router.router)
     application.include_router(ingestion_router.router)
     application.include_router(security_router.router)
 
