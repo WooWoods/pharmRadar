@@ -3,7 +3,7 @@ import time
 from datetime import date
 from typing import Any
 
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.approvals import models as approval_models
@@ -467,29 +467,41 @@ async def filtered_trial_stmt(
     if has_results is not None:
         stmt = stmt.where(trial_models.ClinicalTrial.has_results.is_(has_results))
     if drug and drug.strip():
-        stmt = (
-            stmt.join(
-                trial_models.TrialDrug,
-                trial_models.TrialDrug.clinical_trial_id == trial_models.ClinicalTrial.id,
+        stmt = stmt.where(
+            exists(
+                select(1)
+                .select_from(trial_models.TrialDrug)
+                .join(
+                    drug_models.Drug,
+                    drug_models.Drug.id == trial_models.TrialDrug.drug_id,
+                )
+                .where(
+                    trial_models.TrialDrug.clinical_trial_id
+                    == trial_models.ClinicalTrial.id,
+                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%"),
+                )
             )
-            .join(drug_models.Drug, drug_models.Drug.id == trial_models.TrialDrug.drug_id)
-            .where(drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%"))
         )
     if target_symbol and target_symbol.strip():
-        stmt = (
-            stmt.join(
-                trial_models.TrialDrug,
-                trial_models.TrialDrug.clinical_trial_id == trial_models.ClinicalTrial.id,
+        stmt = stmt.where(
+            exists(
+                select(1)
+                .select_from(trial_models.TrialDrug)
+                .join(
+                    drug_models.DrugTarget,
+                    drug_models.DrugTarget.drug_id == trial_models.TrialDrug.drug_id,
+                )
+                .join(
+                    drug_models.Target,
+                    drug_models.Target.id == drug_models.DrugTarget.target_id,
+                )
+                .where(
+                    trial_models.TrialDrug.clinical_trial_id
+                    == trial_models.ClinicalTrial.id,
+                    func.upper(drug_models.Target.hgnc_symbol)
+                    == target_symbol.strip().upper(),
+                )
             )
-            .join(
-                drug_models.DrugTarget,
-                drug_models.DrugTarget.drug_id == trial_models.TrialDrug.drug_id,
-            )
-            .join(
-                drug_models.Target,
-                drug_models.Target.id == drug_models.DrugTarget.target_id,
-            )
-            .where(func.upper(drug_models.Target.hgnc_symbol) == target_symbol.strip().upper())
         )
 
     return stmt

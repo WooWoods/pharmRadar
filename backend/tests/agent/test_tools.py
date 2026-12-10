@@ -295,6 +295,40 @@ async def test_aggregate_trials_by_target(db_session: AsyncSession) -> None:
     assert "靶点关联很稀疏" in result.note
 
 
+async def test_search_trials_by_drug_and_target_combined(
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session)
+    result = await _call(
+        db_session,
+        "search_trials",
+        drug="Pembrolizumab",
+        target="PDCD1",
+    )
+
+    assert [row["nct_id"] for row in result.rows] == ["NCT10000002", "NCT10000001"]
+    assert result.total == 2
+
+
+async def test_aggregate_trials_by_drug_and_target_combined(
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session)
+    result = await _call(
+        db_session,
+        "aggregate_trials",
+        group_by="phase",
+        drug="Pembrolizumab",
+        target="PDCD1",
+    )
+
+    assert [(row["name"], row["count"]) for row in result.rows] == [
+        ("PHASE2", 1),
+        ("PHASE3", 1),
+    ]
+    assert result.total == 2
+
+
 async def test_aggregate_trials_rejects_unknown_group_by(db_session: AsyncSession) -> None:
     with pytest.raises(ToolError) as exc_info:
         await _call(db_session, "aggregate_trials", group_by="country")

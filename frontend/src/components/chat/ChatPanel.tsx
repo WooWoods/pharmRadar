@@ -699,6 +699,8 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
         <div className="flex items-end gap-2 rounded border border-hairline-border bg-lab-canvas focus-within:border-deep-teal transition-colors duration-150 ease-out">
           <input
             ref={fileInputRef}
+            id="chat-file-upload"
+            name="chat-file-upload"
             type="file"
             multiple
             accept={ACCEPTED_FILE_TYPES}
@@ -736,6 +738,8 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
           </button>
           <textarea
             ref={textareaRef}
+            id="chat-message-input"
+            name="chat-message-input"
             value={draft}
             onChange={handleInput}
             onKeyDown={handleKeyDown}

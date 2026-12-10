@@ -257,6 +257,32 @@ async def test_run_stops_after_too_many_tool_errors(
     assert _of(events, "done")[0]["stop_reason"] == "max_rework"
 
 
+async def test_run_stops_immediately_within_turn_when_rework_exceeded(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session)
+    _configure_llm(monkeypatch)
+    monkeypatch.setattr(agent_settings, "agent_max_rework", 1)
+    fake = FakeLlm(
+        [
+            _tool_turn(
+                ("render_table", {"title": "a", "source_refs": ["t9"]}),
+                ("render_table", {"title": "b", "source_refs": ["t8"]}),
+                ("render_table", {"title": "c", "source_refs": ["t7"]}),
+            ),
+            _plain_turn(),
+        ]
+    )
+    fake.install()
+
+    events = _events(await _run(client))
+
+    assert len([tool for tool in _of(events, "tool") if tool["status"] == "error"]) == 2
+    assert _of(events, "done")[0]["stop_reason"] == "max_rework"
+
+
 async def test_run_stops_at_the_step_limit(
     client: httpx.AsyncClient,
     db_session: AsyncSession,

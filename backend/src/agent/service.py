@@ -461,6 +461,7 @@ async def run_agent(
                 )
                 if rework > agent_settings.agent_max_rework:
                     stop_reason = "max_rework"
+                    break
                 continue
 
             elapsed_ms = int((time.monotonic() - began) * 1000)
