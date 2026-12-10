@@ -35,6 +35,8 @@ class SourceHealthItem(CustomModel):
 
     code: str
     name: str
+    en_name: str | None = None
+    display_name: str | None = None
     tier: str
     collection_level: str
     last_synced_at: datetime | None = None
@@ -62,9 +64,13 @@ class EvidenceDocOut(CustomModel):
     source_name: str
     external_id: str
     title: str
+    en_title: str | None = None
     zh_title: str | None = None
     abstract: str | None = None
+    en_summary: str | None = None
     zh_summary: str | None = None
+    display_title: str | None = None
+    display_summary: str | None = None
     published_at: datetime | None = None
     url: str | None = None
     evidence_tier: str

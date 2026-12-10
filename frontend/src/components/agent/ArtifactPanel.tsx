@@ -10,7 +10,8 @@ const SIDEBAR_WIDTH = 208;
 const RESIZE_STEP_PX = 16;
 
 /** Width of the chat rail the panel sits beside; mirrors WorkbenchLayout. */
-function chatRailWidth(viewport: number): number {
+function chatRailWidth(viewport: number, chatRailOpen: boolean): number {
+  if (!chatRailOpen) return 0;
   return viewport >= 1536 ? 430 : 390;
 }
 
@@ -24,8 +25,8 @@ function artifactSummary(artifacts: Artifact[]): string {
 }
 
 /** How wide the panel may get before the main content is squeezed too far. */
-function availableWidth(viewport: number): number {
-  return viewport - SIDEBAR_WIDTH - chatRailWidth(viewport) - MAIN_MIN_WIDTH;
+function availableWidth(viewport: number, chatRailOpen: boolean): number {
+  return viewport - SIDEBAR_WIDTH - chatRailWidth(viewport, chatRailOpen) - MAIN_MIN_WIDTH;
 }
 
 /**
@@ -35,13 +36,19 @@ function availableWidth(viewport: number): number {
  * dragged wider or expanded to cover the main area. `drawer` is the same panel
  * full-screen, for widths where the chat itself is a drawer.
  */
-export function ArtifactPanel({ variant }: { variant: 'rail' | 'drawer' }) {
+export function ArtifactPanel({
+  variant,
+  chatRailOpen = true,
+}: {
+  variant: 'rail' | 'drawer';
+  chatRailOpen?: boolean;
+}) {
   const { artifacts, activeId, expanded, width, showArtifact, setExpanded, setWidth, close } =
     useAgentWorkspace();
   const [viewport, setViewport] = useState(() => window.innerWidth);
   // A stored width may be too wide for the current window; never squeeze the
   // main content below its minimum.
-  const shownWidth = clampPanelWidth(width, availableWidth(viewport));
+  const shownWidth = clampPanelWidth(width, availableWidth(viewport, chatRailOpen));
 
   useEffect(() => {
     const onResize = () => setViewport(window.innerWidth);
@@ -52,8 +59,9 @@ export function ArtifactPanel({ variant }: { variant: 'rail' | 'drawer' }) {
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const onMove = (move: PointerEvent) => {
-      const next = window.innerWidth - move.clientX - chatRailWidth(window.innerWidth);
-      setWidth(clampPanelWidth(next, availableWidth(window.innerWidth)));
+      const next =
+        window.innerWidth - move.clientX - chatRailWidth(window.innerWidth, chatRailOpen);
+      setWidth(clampPanelWidth(next, availableWidth(window.innerWidth, chatRailOpen)));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -68,7 +76,7 @@ export function ArtifactPanel({ variant }: { variant: 'rail' | 'drawer' }) {
     event.preventDefault();
     const delta = event.key === 'ArrowLeft' ? RESIZE_STEP_PX : -RESIZE_STEP_PX;
     // Step from what is on screen: the stored width may be clamped for this window.
-    setWidth(clampPanelWidth(shownWidth + delta, availableWidth(viewport)));
+    setWidth(clampPanelWidth(shownWidth + delta, availableWidth(viewport, chatRailOpen)));
   };
 
   // One artifact at a time: the panel shows whichever one was picked in the
@@ -86,9 +94,10 @@ export function ArtifactPanel({ variant }: { variant: 'rail' | 'drawer' }) {
   if (variant === 'drawer') {
     containerClass = 'fixed inset-0 z-[60] flex flex-col bg-panel-white';
   } else if (expanded) {
-    // Covers the main content, stopping at the sidebar and the chat rail.
-    containerClass =
-      'fixed inset-y-0 right-[390px] 2xl:right-[430px] z-30 w-[calc(100vw-598px)] 2xl:w-[calc(100vw-638px)] flex flex-col bg-panel-white border-l border-hairline-border shadow-xl';
+    // Covers the main content, stopping at the sidebar and the chat rail (if open).
+    containerClass = chatRailOpen
+      ? 'fixed inset-y-0 right-[390px] 2xl:right-[430px] z-30 w-[calc(100vw-598px)] 2xl:w-[calc(100vw-638px)] flex flex-col bg-panel-white border-l border-hairline-border shadow-xl'
+      : 'fixed inset-y-0 right-0 z-30 w-[calc(100vw-208px)] flex flex-col bg-panel-white border-l border-hairline-border shadow-xl';
   } else {
     containerClass =
       'shrink-0 self-start sticky top-0 h-screen flex flex-col bg-panel-white border-l border-hairline-border';
@@ -104,7 +113,7 @@ export function ArtifactPanel({ variant }: { variant: 'rail' | 'drawer' }) {
           aria-label="调整产出面板宽度"
           aria-valuenow={shownWidth}
           aria-valuemin={PANEL_MIN_WIDTH}
-          aria-valuemax={Math.max(PANEL_MIN_WIDTH, availableWidth(viewport))}
+          aria-valuemax={Math.max(PANEL_MIN_WIDTH, availableWidth(viewport, chatRailOpen))}
           tabIndex={0}
           onPointerDown={startResize}
           onKeyDown={resizeByKey}

@@ -71,6 +71,7 @@ def create_app() -> FastAPI:
         application.mount("/static", StaticFiles(directory=static_dir), name="static")
 
     application.include_router(security_router.public_router)
+    application.include_router(security_router.auth_router)
     application.include_router(portal_router.router)
     application.include_router(portal_api_router.router)
     application.include_router(drugs_router.router)

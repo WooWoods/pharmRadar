@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.config import settings
 from src.database import create_engine_and_session_factory, get_db
 from src.main import app
+from src.security.config import security_settings
 from src.security.guard import security_guard
 
 _DEFAULT_TEST_USER_AGENT = (
@@ -53,11 +54,17 @@ async def db_session(
 async def client(
     session_factory: async_sessionmaker[AsyncSession],
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[AsyncClient]:
-    """Provide an HTTPX AsyncClient wired to the FastAPI ASGI app."""
+    """Provide an unauthenticated HTTPX AsyncClient wired to the FastAPI ASGI app."""
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
         yield db_session
+
+    monkeypatch.setattr(security_settings, "ADMIN_USERNAME", "admin")
+    monkeypatch.setattr(security_settings, "ADMIN_PASSWORD", "test-admin-password")
+    monkeypatch.setattr(security_settings, "ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setattr(security_settings, "ADMIN_SESSION_SECRET", "test-session-secret")
 
     security_guard.set_session_factory(session_factory)
     security_guard.reset_memory_state()
@@ -68,6 +75,42 @@ async def client(
             transport=transport,
             base_url="http://test",
             headers={"User-Agent": _DEFAULT_TEST_USER_AGENT},
+        ) as async_client:
+            yield async_client
+    finally:
+        app.dependency_overrides.clear()
+        security_guard.reset_memory_state()
+        security_guard.reset_session_factory()
+
+
+@pytest.fixture
+async def admin_client(
+    session_factory: async_sessionmaker[AsyncSession],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[AsyncClient]:
+    """Provide an authenticated administrator HTTPX AsyncClient."""
+
+    async def _override_get_db() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    monkeypatch.setattr(security_settings, "ADMIN_USERNAME", "admin")
+    monkeypatch.setattr(security_settings, "ADMIN_PASSWORD", "test-admin-password")
+    monkeypatch.setattr(security_settings, "ADMIN_TOKEN", "test-admin-token")
+    monkeypatch.setattr(security_settings, "ADMIN_SESSION_SECRET", "test-session-secret")
+
+    security_guard.set_session_factory(session_factory)
+    security_guard.reset_memory_state()
+    app.dependency_overrides[get_db] = _override_get_db
+    transport = ASGITransport(app=app)
+    try:
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://test",
+            headers={
+                "User-Agent": _DEFAULT_TEST_USER_AGENT,
+                "X-Admin-Token": "test-admin-token",
+            },
         ) as async_client:
             yield async_client
     finally:

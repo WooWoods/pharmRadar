@@ -40,6 +40,8 @@ export type DrugAliasOut = z.infer<typeof DrugAliasOutSchema>;
 export const DrugTrialLinkOutSchema = z.object({
   nct_id: z.string(),
   brief_title: z.string(),
+  zh_brief_title: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
   phase: z.string().nullable().optional(),
   overall_status: z.string().nullable().optional(),
   has_results: z.boolean(),
@@ -64,6 +66,9 @@ export const LinkedEvidenceOutSchema = z.object({
   source_name: z.string(),
   external_id: z.string(),
   title: z.string(),
+  en_title: z.string().nullable().optional(),
+  zh_title: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
   published_at: z.string().nullable().optional(),
   url: z.string().nullable().optional(),
   evidence_tier: z.string(),
@@ -75,6 +80,8 @@ export const DrugSummarySchema = z.object({
   id: z.number(),
   canonical_name: z.string(),
   inn_name: z.string().nullable().optional(),
+  zh_name: z.string().nullable().optional(),
+  display_name: z.string().nullable().optional(),
   modality: z.string(),
   highest_phase: z.string().nullable().optional(),
   chembl_id: z.string().nullable().optional(),
@@ -91,6 +98,8 @@ export type DrugSummary = z.infer<typeof DrugSummarySchema>;
 
 export const DrugDetailSchema = DrugSummarySchema.extend({
   description: z.string().nullable().optional(),
+  zh_description: z.string().nullable().optional(),
+  display_description: z.string().nullable().optional(),
   extra_meta: z.record(z.unknown()).nullable().optional(),
   created_at: z.string(),
   targets: z.array(TargetLinkOutSchema).default([]),
@@ -110,6 +119,8 @@ export type DrugListResponse = z.infer<typeof DrugListResponseSchema>;
 export const TrialDrugOutSchema = z.object({
   drug_id: z.number(),
   canonical_name: z.string(),
+  zh_name: z.string().nullable().optional(),
+  display_name: z.string().nullable().optional(),
   modality: z.string(),
   intervention_name: z.string().nullable().optional(),
   arm_role: z.string().nullable().optional(),
@@ -130,6 +141,8 @@ export const TrialSummarySchema = z.object({
   nct_id: z.string(),
   registry_name: z.string(),
   brief_title: z.string(),
+  zh_brief_title: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
   phase: z.string().nullable().optional(),
   overall_status: z.string().nullable().optional(),
   enrollment_count: z.number().nullable().optional(),
@@ -174,6 +187,8 @@ export const ApprovalSummarySchema = z.object({
   generic_name: z.string().nullable().optional(),
   approval_type: z.string().nullable().optional(),
   indication_summary: z.string().nullable().optional(),
+  zh_indication_summary: z.string().nullable().optional(),
+  display_indication_summary: z.string().nullable().optional(),
   approval_date: z.string().nullable().optional(),
   source_url: z.string().nullable().optional(),
   updated_at: z.string(),
@@ -191,8 +206,12 @@ export const RdEventSummarySchema = z.object({
   event_type: z.string(),
   severity: z.string(),
   title: z.string(),
+  en_title: z.string().nullable().optional(),
   zh_title: z.string().nullable().optional(),
+  en_summary: z.string().nullable().optional(),
   zh_summary: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
+  display_summary: z.string().nullable().optional(),
   event_date: z.string().nullable().optional(),
   drug_id: z.number().nullable().optional(),
   clinical_trial_id: z.number().nullable().optional(),
@@ -216,7 +235,11 @@ export const DataSourceSummarySchema = z.object({
   id: z.number(),
   code: z.string(),
   name: z.string(),
+  en_name: z.string().nullable().optional(),
+  display_name: z.string().nullable().optional(),
   category: z.string().nullable().optional(),
+  en_category: z.string().nullable().optional(),
+  display_category: z.string().nullable().optional(),
   source_kind: z.string(),
   collection_level: z.string(),
   tier: z.string(),
@@ -224,6 +247,8 @@ export const DataSourceSummarySchema = z.object({
   url: z.string().nullable().optional(),
   access_policy: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
+  en_description: z.string().nullable().optional(),
+  display_description: z.string().nullable().optional(),
   is_enabled: z.boolean(),
   last_synced_at: z.string().nullable().optional(),
 });
@@ -256,6 +281,8 @@ export type DashboardCounts = z.infer<typeof DashboardCountsSchema>;
 export const SourceHealthItemSchema = z.object({
   code: z.string(),
   name: z.string(),
+  en_name: z.string().nullable().optional(),
+  display_name: z.string().nullable().optional(),
   tier: z.string(),
   collection_level: z.string(),
   last_synced_at: z.string().nullable().optional(),
@@ -281,9 +308,13 @@ export const EvidenceDocOutSchema = z.object({
   source_name: z.string(),
   external_id: z.string(),
   title: z.string(),
+  en_title: z.string().nullable().optional(),
   zh_title: z.string().nullable().optional(),
   abstract: z.string().nullable().optional(),
+  en_summary: z.string().nullable().optional(),
   zh_summary: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
+  display_summary: z.string().nullable().optional(),
   published_at: z.string().nullable().optional(),
   url: z.string().nullable().optional(),
   evidence_tier: z.string(),
@@ -465,9 +496,13 @@ export const AiddPaperOutSchema = z.object({
   source_group: z.string(),
   feed_code: z.string().nullable().optional(),
   title: z.string(),
+  en_title: z.string().nullable().optional(),
   zh_title: z.string().nullable().optional(),
   abstract: z.string().nullable().optional(),
+  en_summary: z.string().nullable().optional(),
   zh_summary: z.string().nullable().optional(),
+  display_title: z.string().nullable().optional(),
+  display_summary: z.string().nullable().optional(),
   published_at: z.string().nullable().optional(),
   url: z.string().nullable().optional(),
   evidence_tier: z.string(),
@@ -584,3 +619,16 @@ export const SecurityEventListResponseSchema = z.object({
   items: z.array(SecurityEventOutSchema),
 });
 export type SecurityEventListResponse = z.infer<typeof SecurityEventListResponseSchema>;
+
+export const AdminAuthStatusResponseSchema = z.object({
+  authenticated: z.boolean(),
+  username: z.string().nullable().optional(),
+  role: z.literal('admin').nullable().optional(),
+  configured: z.boolean(),
+});
+export type AdminAuthStatusResponse = z.infer<typeof AdminAuthStatusResponseSchema>;
+
+export interface AdminLoginRequest {
+  username: string;
+  password: string;
+}

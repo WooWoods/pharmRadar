@@ -8,6 +8,7 @@ from src.drugs.constants import ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.drugs.schemas import DrugDetail, DrugListResponse, DrugSummary, TargetListResponse
 from src.exceptions import ErrorResponse
+from src.i18n import LocaleDep, pick_required_text
 from src.portal import service as portal_service
 
 router = APIRouter(prefix="/api/v1/drugs", tags=["drugs"])
@@ -21,6 +22,7 @@ targets_router = APIRouter(prefix="/api/v1/targets", tags=["targets"])
 )
 async def list_drugs_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     q: Annotated[str | None, Query(max_length=128, description="Full-text search query")] = None,
     modality: Annotated[str | None, Query(max_length=64)] = None,
     phase: Annotated[str | None, Query(max_length=64)] = None,
@@ -44,6 +46,12 @@ async def list_drugs_endpoint(
     items = [
         DrugSummary.model_validate(row["drug"]).model_copy(
             update={
+                "display_name": pick_required_text(
+                    locale,
+                    zh=row["drug"].zh_name,
+                    en=row["drug"].canonical_name,
+                    fallback=row["drug"].canonical_name,
+                ),
                 "trial_count": row["trial_count"],
                 "targets": row["targets"],
                 "is_ai_pharma": row["is_ai_pharma"],
@@ -63,8 +71,12 @@ async def list_drugs_endpoint(
         status.HTTP_404_NOT_FOUND: {"model": ErrorResponse, "description": "Drug not found"},
     },
 )
-async def get_drug_detail_endpoint(drug: ValidDrugDep, db: DbDep) -> DrugDetail:
-    return await drug_service.get_drug_profile(db, drug)
+async def get_drug_detail_endpoint(
+    drug: ValidDrugDep,
+    db: DbDep,
+    locale: LocaleDep,
+) -> DrugDetail:
+    return await drug_service.get_drug_profile(db, drug, locale=locale)
 
 
 @targets_router.get(

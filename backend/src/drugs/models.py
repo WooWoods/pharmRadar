@@ -28,6 +28,7 @@ class Drug(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     canonical_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     inn_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    zh_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     modality: Mapped[str] = mapped_column(
         String(64),
         default=DrugModality.OTHER,
@@ -38,6 +39,7 @@ class Drug(TimestampMixin, Base):
     fda_unii: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     pubchem_cid: Mapped[str | None] = mapped_column(String(64), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    zh_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     review_status: Mapped[str] = mapped_column(
         String(32),
         default=ReviewStatus.AUTO,

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 
 from src.database import DbDep
@@ -8,6 +8,7 @@ from src.drugs.constants import ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.drugs.schemas import DrugSummary
 from src.exceptions import ErrorResponse
+from src.i18n import LocaleDep, pick_localized_text, pick_required_text
 from src.ingestion import importer as ingestion_importer
 from src.ingestion.schemas import DataSourceSummary
 from src.portal import router as portal_router
@@ -27,6 +28,7 @@ from src.portal.schemas import (
     RssImportResponse,
     SyncRunOut,
 )
+from src.security.auth import require_admin
 
 router = APIRouter(prefix="/api/v1")
 
@@ -37,9 +39,50 @@ router = APIRouter(prefix="/api/v1")
     summary="Get global oncology dashboard overview",
     description="Aggregated KPI counters, modality/phase/target distributions, and source health.",
 )
-async def get_dashboard_overview_endpoint(db: DbDep) -> DashboardOverviewResponse:
+async def get_dashboard_overview_endpoint(
+    db: DbDep,
+    locale: LocaleDep,
+) -> DashboardOverviewResponse:
     stats = await portal_service.get_dashboard_stats(db)
-    return DashboardOverviewResponse.model_validate(stats)
+    resp = DashboardOverviewResponse.model_validate(stats)
+    localized_events = [
+        ev.model_copy(
+            update={
+                "display_title": pick_required_text(
+                    locale,
+                    zh=ev.zh_title,
+                    en=ev.en_title,
+                    fallback=ev.title,
+                ),
+                "display_summary": pick_localized_text(
+                    locale,
+                    zh=ev.zh_summary,
+                    en=ev.en_summary,
+                    fallback=ev.zh_summary,
+                ),
+            }
+        )
+        for ev in resp.recent_events
+    ]
+    localized_sources = [
+        src.model_copy(
+            update={
+                "display_name": pick_required_text(
+                    locale,
+                    zh=src.name,
+                    en=src.en_name,
+                    fallback=src.name,
+                )
+            }
+        )
+        for src in resp.source_health
+    ]
+    return resp.model_copy(
+        update={
+            "recent_events": localized_events,
+            "source_health": localized_sources,
+        }
+    )
 
 
 @router.get(
@@ -50,6 +93,7 @@ async def get_dashboard_overview_endpoint(db: DbDep) -> DashboardOverviewRespons
 )
 async def list_evidence_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     q: Annotated[str | None, Query(max_length=128)] = None,
     doc_type: Annotated[str | None, Query(max_length=32)] = None,
     is_preprint: Annotated[bool | None, Query()] = None,
@@ -66,7 +110,25 @@ async def list_evidence_endpoint(
     )
     return EvidenceListResponse(
         total=total,
-        items=[EvidenceDocOut.model_validate(doc) for doc in docs],
+        items=[
+            EvidenceDocOut.model_validate(doc).model_copy(
+                update={
+                    "display_title": pick_required_text(
+                        locale,
+                        zh=doc.zh_title,
+                        en=doc.en_title,
+                        fallback=doc.title,
+                    ),
+                    "display_summary": pick_localized_text(
+                        locale,
+                        zh=doc.zh_summary,
+                        en=doc.en_summary,
+                        fallback=doc.abstract,
+                    ),
+                }
+            )
+            for doc in docs
+        ],
     )
 
 
@@ -109,8 +171,12 @@ async def list_clinical_results_endpoint(
     tags=["admin"],
     summary="Get admin ingestion and review overview",
     description="Return registered sources, recent sync runs, and pending drug review queue.",
+    dependencies=[Depends(require_admin)],
 )
-async def get_admin_overview_endpoint(db: DbDep) -> AdminOverviewResponse:
+async def get_admin_overview_endpoint(
+    db: DbDep,
+    locale: LocaleDep,
+) -> AdminOverviewResponse:
     overview = await portal_service.get_admin_overview(db)
     runs_out = [
         SyncRunOut(
@@ -129,9 +195,45 @@ async def get_admin_overview_endpoint(db: DbDep) -> AdminOverviewResponse:
         for entry in overview["runs"]
     ]
     return AdminOverviewResponse(
-        sources=[DataSourceSummary.model_validate(src) for src in overview["sources"]],
+        sources=[
+            DataSourceSummary.model_validate(src).model_copy(
+                update={
+                    "display_name": pick_required_text(
+                        locale,
+                        zh=src.name,
+                        en=src.en_name,
+                        fallback=src.name,
+                    ),
+                    "display_category": pick_localized_text(
+                        locale,
+                        zh=src.category,
+                        en=src.en_category,
+                        fallback=src.category,
+                    ),
+                    "display_description": pick_localized_text(
+                        locale,
+                        zh=src.description,
+                        en=src.en_description,
+                        fallback=src.description,
+                    ),
+                }
+            )
+            for src in overview["sources"]
+        ],
         runs=runs_out,
-        pending_drugs=[DrugSummary.model_validate(drug) for drug in overview["pending_drugs"]],
+        pending_drugs=[
+            DrugSummary.model_validate(drug).model_copy(
+                update={
+                    "display_name": pick_required_text(
+                        locale,
+                        zh=drug.zh_name,
+                        en=drug.canonical_name,
+                        fallback=drug.canonical_name,
+                    )
+                }
+            )
+            for drug in overview["pending_drugs"]
+        ],
     )
 
 
@@ -140,6 +242,7 @@ async def get_admin_overview_endpoint(db: DbDep) -> AdminOverviewResponse:
     tags=["admin"],
     summary="Update drug HITL review status",
     description="Approve (VERIFIED) or reject (REJECTED) a pending drug entity.",
+    dependencies=[Depends(require_admin)],
     responses={
         status.HTTP_404_NOT_FOUND: {"model": ErrorResponse, "description": "Drug not found"},
     },
@@ -162,6 +265,7 @@ async def update_drug_review_endpoint(
     tags=["admin"],
     summary="Import a manual intelligence article",
     description="Manually ingest a WeChat / CDE / conference snippet with drug matching.",
+    dependencies=[Depends(require_admin)],
 )
 async def import_article_endpoint(
     payload: ManualArticleImportRequest,
@@ -193,6 +297,7 @@ async def import_article_endpoint(
     tags=["admin"],
     summary="Synchronize an RSS/Atom XML feed",
     description="Fetch and ingest oncology articles from a standard RSS or Atom feed URL.",
+    dependencies=[Depends(require_admin)],
 )
 async def import_rss_endpoint(
     payload: RssImportRequest,

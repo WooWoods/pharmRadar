@@ -31,6 +31,8 @@ class DrugTrialLinkOut(CustomModel):
 
     nct_id: str
     brief_title: str
+    zh_brief_title: str | None = None
+    display_title: str | None = None
     phase: str | None = None
     overall_status: str | None = None
     has_results: bool
@@ -57,6 +59,9 @@ class LinkedEvidenceOut(CustomModel):
     source_name: str
     external_id: str
     title: str
+    en_title: str | None = None
+    zh_title: str | None = None
+    display_title: str | None = None
     published_at: datetime | None = None
     url: str | None = None
     evidence_tier: str
@@ -69,6 +74,8 @@ class DrugSummary(CustomModel):
     id: int
     canonical_name: str
     inn_name: str | None = None
+    zh_name: str | None = None
+    display_name: str | None = None
     modality: str
     highest_phase: str | None = None
     chembl_id: str | None = None
@@ -86,6 +93,8 @@ class DrugDetail(DrugSummary):
     """Full cross-entity drug profile."""
 
     description: str | None = None
+    zh_description: str | None = None
+    display_description: str | None = None
     extra_meta: dict[str, Any] | None = None
     created_at: datetime
     targets: list[TargetLinkOut] = []

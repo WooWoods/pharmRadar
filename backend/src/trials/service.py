@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.drugs import models as drug_models
 from src.drugs.constants import ReviewStatus
+from src.i18n import DEFAULT_LOCALE, Locale, pick_required_text
 from src.intelligence import models as intelligence_models
 from src.intelligence.constants import EventSeverity, EventType, EvidenceTier
 from src.intelligence.models import RdEvent
@@ -300,7 +301,11 @@ async def get_trial_by_nct_id(session: AsyncSession, nct_id: str) -> ClinicalTri
     return result.scalar_one_or_none()
 
 
-async def get_trial_detail(session: AsyncSession, trial: ClinicalTrial) -> TrialDetail:
+async def get_trial_detail(
+    session: AsyncSession,
+    trial: ClinicalTrial,
+    locale: Locale = DEFAULT_LOCALE,
+) -> TrialDetail:
     """Build cross-entity trial detail with drugs, field changelogs, and linked evidence."""
     drug_rows = (
         await session.execute(
@@ -314,6 +319,13 @@ async def get_trial_detail(session: AsyncSession, trial: ClinicalTrial) -> Trial
         TrialDrugOut(
             drug_id=d.id,
             canonical_name=d.canonical_name,
+            zh_name=d.zh_name,
+            display_name=pick_required_text(
+                locale,
+                zh=d.zh_name,
+                en=d.canonical_name,
+                fallback=d.canonical_name,
+            ),
             modality=d.modality,
             intervention_name=td.intervention_name,
             arm_role=td.arm_role,
@@ -346,13 +358,32 @@ async def get_trial_detail(session: AsyncSession, trial: ClinicalTrial) -> Trial
             .order_by(desc(intelligence_models.EvidenceDoc.published_at))
         )
     ).scalars()
-    evidence_docs = [TrialEvidenceOut.model_validate(d) for d in doc_rows]
+    evidence_docs = [
+        TrialEvidenceOut.model_validate(d).model_copy(
+            update={
+                "display_title": pick_required_text(
+                    locale,
+                    zh=d.zh_title,
+                    en=d.en_title,
+                    fallback=d.title,
+                )
+            }
+        )
+        for d in doc_rows
+    ]
 
     payload: dict[str, Any] = {
         "id": trial.id,
         "nct_id": trial.nct_id,
         "registry_name": trial.registry_name,
         "brief_title": trial.brief_title,
+        "zh_brief_title": trial.zh_brief_title,
+        "display_title": pick_required_text(
+            locale,
+            zh=trial.zh_brief_title,
+            en=trial.brief_title,
+            fallback=trial.brief_title,
+        ),
         "official_title": trial.official_title,
         "study_type": trial.study_type,
         "phase": trial.phase,

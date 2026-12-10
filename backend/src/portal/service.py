@@ -25,6 +25,10 @@ def invalidate_dashboard_cache() -> None:
     _DASHBOARD_CACHE.clear()
 
 
+def _has_cjk(text_value: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text_value))
+
+
 def _build_fts_query(raw: str) -> str:
     tokens = re.findall(r"[A-Za-z0-9\u4e00-\u9fff]+", raw.strip())
     if not tokens:
@@ -212,6 +216,7 @@ async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
             {
                 "code": src.code,
                 "name": src.name,
+                "en_name": src.en_name,
                 "tier": src.tier,
                 "collection_level": src.collection_level,
                 "last_synced_at": src.last_synced_at,
@@ -291,6 +296,7 @@ async def filtered_drug_stmt(
             stmt = stmt.where(
                 drug_models.Drug.canonical_name.ilike(pattern)
                 | drug_models.Drug.inn_name.ilike(pattern)
+                | drug_models.Drug.zh_name.ilike(pattern)
             )
 
     if modality:
@@ -452,11 +458,20 @@ async def filtered_trial_stmt(
                         )
                     ).scalars()
                 )
-                stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
+                if matched_ids or not _has_cjk(cleaned):
+                    stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
+                else:
+                    pattern = f"%{cleaned}%"
+                    stmt = stmt.where(
+                        trial_models.ClinicalTrial.brief_title.ilike(pattern)
+                        | trial_models.ClinicalTrial.zh_brief_title.ilike(pattern)
+                        | trial_models.ClinicalTrial.lead_sponsor_name.ilike(pattern)
+                    )
             else:
                 pattern = f"%{cleaned}%"
                 stmt = stmt.where(
                     trial_models.ClinicalTrial.brief_title.ilike(pattern)
+                    | trial_models.ClinicalTrial.zh_brief_title.ilike(pattern)
                     | trial_models.ClinicalTrial.lead_sponsor_name.ilike(pattern)
                 )
 
@@ -478,7 +493,8 @@ async def filtered_trial_stmt(
                 .where(
                     trial_models.TrialDrug.clinical_trial_id
                     == trial_models.ClinicalTrial.id,
-                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%"),
+                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%")
+                    | drug_models.Drug.zh_name.ilike(f"%{drug.strip()}%"),
                 )
             )
         )
@@ -588,7 +604,9 @@ async def list_radar_events_portal(
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
             intelligence_models.RdEvent.title.ilike(pattern)
+            | intelligence_models.RdEvent.en_title.ilike(pattern)
             | intelligence_models.RdEvent.zh_title.ilike(pattern)
+            | intelligence_models.RdEvent.en_summary.ilike(pattern)
             | intelligence_models.RdEvent.zh_summary.ilike(pattern)
         )
     if date_from is not None:
@@ -684,11 +702,26 @@ async def list_evidence_portal(
             )
             if matched_ids:
                 stmt = stmt.where(intelligence_models.EvidenceDoc.id.in_(matched_ids))
+            elif _has_cjk(q):
+                pattern = f"%{q.strip()}%"
+                stmt = stmt.where(
+                    intelligence_models.EvidenceDoc.title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.en_title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.zh_title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.en_summary.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.zh_summary.ilike(pattern)
+                )
             else:
                 return 0, []
         else:
             pattern = f"%{q.strip()}%"
-            stmt = stmt.where(intelligence_models.EvidenceDoc.title.ilike(pattern))
+            stmt = stmt.where(
+                intelligence_models.EvidenceDoc.title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.en_title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.zh_title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.en_summary.ilike(pattern)
+                | intelligence_models.EvidenceDoc.zh_summary.ilike(pattern)
+            )
 
     if doc_type:
         stmt = stmt.where(intelligence_models.EvidenceDoc.doc_type == doc_type)

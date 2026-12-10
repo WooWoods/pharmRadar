@@ -132,6 +132,7 @@ async def portal_seed(db_session: AsyncSession) -> tuple[int, int, str]:
 
 async def test_all_six_dashboards_and_details(
     client: AsyncClient,
+    admin_client: AsyncClient,
     portal_seed: tuple[int, int, str],
 ) -> None:
     drug_id, _pending_id, nct_id = portal_seed
@@ -173,13 +174,14 @@ async def test_all_six_dashboards_and_details(
     assert evidence.status_code == 200
     assert "Osimertinib Overall Survival Trial" in evidence.text
 
-    admin = await client.get("/admin")
+    admin = await admin_client.get("/admin")
     assert admin.status_code == 200
     assert "TEST-XYZ-101" in admin.text
 
 
 async def test_exports_and_admin_review_workflow(
     client: AsyncClient,
+    admin_client: AsyncClient,
     portal_seed: tuple[int, int, str],
 ) -> None:
     drug_id, pending_id, _nct_id = portal_seed
@@ -203,12 +205,12 @@ async def test_exports_and_admin_review_workflow(
     assert "# 单药研发档案：Osimertinib" in md_resp.text
     assert "EGFR" in md_resp.text
 
-    review_resp = await client.post(
+    review_resp = await admin_client.post(
         f"/admin/reviews/drugs/{pending_id}",
         data={"review_status": "VERIFIED"},
         follow_redirects=False,
     )
     assert review_resp.status_code == 303
 
-    admin_after = await client.get("/admin")
+    admin_after = await admin_client.get("/admin")
     assert "TEST-XYZ-101" not in admin_after.text

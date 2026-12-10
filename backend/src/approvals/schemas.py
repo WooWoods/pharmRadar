@@ -15,6 +15,8 @@ class ApprovalSummary(CustomModel):
     generic_name: str | None = None
     approval_type: str | None = None
     indication_summary: str | None = None
+    zh_indication_summary: str | None = None
+    display_indication_summary: str | None = None
     approval_date: date | None = None
     source_url: str | None = None
     updated_at: datetime

@@ -172,14 +172,14 @@ async def test_sec_edgar_and_orange_book(
 
 
 async def test_manual_import_and_rss_via_admin_routes(
-    client: httpx.AsyncClient,
+    admin_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     seeded_m4: tuple[int, str],
 ) -> None:
     _drug_id, nct_id = seeded_m4
 
     # 1. Manual HITL article import
-    resp = await client.post(
+    resp = await admin_client.post(
         "/admin/import/article",
         data={
             "title": f"医药魔方快讯：Daraxonrasib ({nct_id}) 公布突破性数据",
@@ -193,7 +193,7 @@ async def test_manual_import_and_rss_via_admin_routes(
     assert resp.status_code == 303
 
     # Duplicate manual import is skipped cleanly
-    resp_dup = await client.post(
+    resp_dup = await admin_client.post(
         "/admin/import/article",
         data={
             "title": f"医药魔方快讯：Daraxonrasib ({nct_id}) 公布突破性数据",
@@ -216,7 +216,7 @@ async def test_manual_import_and_rss_via_admin_routes(
 
         app.dependency_overrides[get_http_client] = _override_client
         try:
-            rss_resp = await client.post(
+            rss_resp = await admin_client.post(
                 "/admin/import/rss",
                 data={
                     "feed_url": "https://news.example.com/feed.xml",

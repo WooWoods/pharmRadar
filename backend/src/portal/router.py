@@ -22,6 +22,7 @@ from src.intelligence.constants import EvidenceTier
 from src.models import utc_now
 from src.portal import exporters as portal_exporters
 from src.portal import service as portal_service
+from src.security.auth import get_optional_admin, require_admin
 from src.trials import service as trial_service
 from src.trials.dependencies import ValidTrialDep
 
@@ -50,12 +51,14 @@ def _parse_optional_bool(raw: str | None) -> bool | None:
 
 
 def _base_context(request: Request, active_nav: str, **extra: Any) -> dict[str, Any]:
+    is_admin = get_optional_admin(request, request.headers.get("x-admin-token")) is not None
     return {
         "request": request,
         "app_name": settings.APP_NAME,
         "app_version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
         "active_nav": active_nav,
+        "is_admin": is_admin,
         **extra,
     }
 
@@ -288,7 +291,12 @@ async def get_http_client(request: Request) -> AsyncIterator[httpx.AsyncClient]:
 HttpClientDep = Annotated[httpx.AsyncClient, Depends(get_http_client)]
 
 
-@router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/admin",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def admin_page(
     request: Request,
     db: DbDep,
@@ -303,7 +311,11 @@ async def admin_page(
     )
 
 
-@router.post("/admin/reviews/drugs/{drug_id}", include_in_schema=False)
+@router.post(
+    "/admin/reviews/drugs/{drug_id}",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def review_drug_action(
     drug_id: int,
     db: DbDep,
@@ -316,7 +328,11 @@ async def review_drug_action(
     return RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/admin/import/article", include_in_schema=False)
+@router.post(
+    "/admin/import/article",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def import_article_action(
     db: DbDep,
     http_client: HttpClientDep,
@@ -350,7 +366,11 @@ async def import_article_action(
     )
 
 
-@router.post("/admin/import/rss", include_in_schema=False)
+@router.post(
+    "/admin/import/rss",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def import_rss_action(
     db: DbDep,
     http_client: HttpClientDep,

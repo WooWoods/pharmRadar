@@ -176,11 +176,11 @@ async def test_proxy_header_trust_behavior(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 async def test_admin_security_endpoints_and_manual_ban_unban(
-    client: AsyncClient,
+    admin_client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
     # Manually ban a remote IP
-    ban_resp = await client.post(
+    ban_resp = await admin_client.post(
         "/api/v1/admin/security/blacklist",
         json={
             "ip_address": "198.51.100.42",
@@ -196,26 +196,26 @@ async def test_admin_security_endpoints_and_manual_ban_unban(
     assert ban_data["is_active"] is True
 
     # List active blacklist
-    list_resp = await client.get("/api/v1/admin/security/blacklist?active_only=true")
+    list_resp = await admin_client.get("/api/v1/admin/security/blacklist?active_only=true")
     assert list_resp.status_code == 200
     assert list_resp.json()["total"] == 1
     assert list_resp.json()["items"][0]["ip_address"] == "198.51.100.42"
 
     # Overview reflects active ban and event
-    overview_resp = await client.get("/api/v1/admin/security/overview")
+    overview_resp = await admin_client.get("/api/v1/admin/security/overview")
     assert overview_resp.status_code == 200
     overview = overview_resp.json()
     assert overview["active_blacklist_count"] == 1
     assert overview["events_last_24h"] >= 1
 
     # Events list includes MANUAL_BAN
-    events_resp = await client.get("/api/v1/admin/security/events?ip_address=198.51.100.42")
+    events_resp = await admin_client.get("/api/v1/admin/security/events?ip_address=198.51.100.42")
     assert events_resp.status_code == 200
     assert events_resp.json()["total"] >= 1
     assert events_resp.json()["items"][0]["event_type"] == "MANUAL_BAN"
 
     # Unban the IP
-    unban_resp = await client.delete("/api/v1/admin/security/blacklist/198.51.100.42")
+    unban_resp = await admin_client.delete("/api/v1/admin/security/blacklist/198.51.100.42")
     assert unban_resp.status_code == 200
     assert unban_resp.json() == {"ip_address": "198.51.100.42", "unbanned": True}
 
@@ -232,3 +232,119 @@ async def test_admin_security_endpoints_and_manual_ban_unban(
         )
     ).all()
     assert len(events_count) >= 2
+
+
+async def test_admin_auth_fail_closed_when_unconfigured(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(security_settings, "ADMIN_PASSWORD", "")
+    monkeypatch.setattr(security_settings, "ADMIN_TOKEN", "")
+
+    me_resp = await client.get("/api/v1/auth/admin/me")
+    assert me_resp.status_code == 200
+    assert me_resp.json() == {
+        "authenticated": False,
+        "username": None,
+        "role": None,
+        "configured": False,
+    }
+
+    overview_resp = await client.get("/api/v1/admin/overview")
+    assert overview_resp.status_code == 401
+    assert overview_resp.json()["error_code"] == "ADMIN_AUTH_REQUIRED"
+
+    login_resp = await client.post(
+        "/api/v1/auth/admin/login",
+        json={"username": "admin", "password": "anything"},
+    )
+    assert login_resp.status_code == 503
+    assert login_resp.json()["error_code"] == "ADMIN_AUTH_NOT_CONFIGURED"
+
+
+async def test_admin_routes_require_auth_and_cookie_login_flow(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    # Unauthenticated requests to all admin endpoints must fail with 401
+    for method, url, kwargs in [
+        ("GET", "/api/v1/admin/overview", {}),
+        ("PATCH", "/api/v1/admin/reviews/drugs/1", {"json": {"review_status": "VERIFIED"}}),
+        (
+            "POST",
+            "/api/v1/admin/import/article",
+            {
+                "json": {
+                    "title": "Test Title",
+                    "source_name": "Source",
+                    "content": "Some oncology test content.",
+                }
+            },
+        ),
+        (
+            "POST",
+            "/api/v1/admin/import/rss",
+            {"json": {"feed_url": "https://example.com/feed.xml"}},
+        ),
+        ("GET", "/api/v1/admin/security/overview", {}),
+        ("GET", "/admin", {}),
+    ]:
+        resp = await client.request(method, url, **kwargs)
+        assert resp.status_code == 401, f"Expected 401 for {method} {url}, got {resp.status_code}"
+        assert resp.json()["error_code"] == "ADMIN_AUTH_REQUIRED"
+
+    # Wrong X-Admin-Token fails
+    bad_token_resp = await client.get(
+        "/api/v1/admin/overview",
+        headers={"X-Admin-Token": "wrong-token"},
+    )
+    assert bad_token_resp.status_code == 401
+
+    # Wrong password fails and records ADMIN_LOGIN_FAILED
+    bad_login = await client.post(
+        "/api/v1/auth/admin/login",
+        json={"username": "admin", "password": "wrong-password"},
+    )
+    assert bad_login.status_code == 401
+    assert bad_login.json()["error_code"] == "INVALID_CREDENTIALS"
+
+    failed_evt = await db_session.scalar(
+        select(SecurityEvent).where(SecurityEvent.event_type == "ADMIN_LOGIN_FAILED")
+    )
+    assert failed_evt is not None
+    assert failed_evt.action == "BLOCKED"
+
+    # Valid login sets HttpOnly cookie and unlocks /api/v1/admin/* and /admin
+    ok_login = await client.post(
+        "/api/v1/auth/admin/login",
+        json={"username": "admin", "password": "test-admin-password"},
+    )
+    assert ok_login.status_code == 200
+    assert ok_login.json() == {
+        "authenticated": True,
+        "username": "admin",
+        "role": "admin",
+        "configured": True,
+    }
+    set_cookie = ok_login.headers.get("set-cookie", "")
+    assert security_settings.ADMIN_COOKIE_NAME in set_cookie
+    assert "httponly" in set_cookie.lower()
+
+    me_resp = await client.get("/api/v1/auth/admin/me")
+    assert me_resp.status_code == 200
+    assert me_resp.json()["authenticated"] is True
+    assert me_resp.json()["role"] == "admin"
+
+    assert (await client.get("/api/v1/admin/overview")).status_code == 200
+    assert (await client.get("/api/v1/admin/security/overview")).status_code == 200
+    assert (await client.get("/admin")).status_code == 200
+
+    # Tampered cookie is rejected
+    client.cookies.set(security_settings.ADMIN_COOKIE_NAME, "tampered.signature")
+    assert (await client.get("/api/v1/admin/overview")).status_code == 401
+
+    # Logout clears cookie
+    logout_resp = await client.post("/api/v1/auth/admin/logout")
+    assert logout_resp.status_code == 200
+    assert logout_resp.json()["authenticated"] is False
+    assert (await client.get("/api/v1/admin/overview")).status_code == 401

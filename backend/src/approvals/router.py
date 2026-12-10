@@ -7,6 +7,7 @@ from src.approvals.constants import RegulatoryAgency
 from src.approvals.models import RegulatoryApproval
 from src.approvals.schemas import ApprovalListResponse, ApprovalSummary
 from src.database import DbDep
+from src.i18n import LocaleDep, pick_localized_text
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
 
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
 )
 async def list_approvals_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     agency: Annotated[RegulatoryAgency | None, Query()] = None,
     drug_id: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -45,5 +47,17 @@ async def list_approvals_endpoint(
     )
     return ApprovalListResponse(
         total=total,
-        items=[ApprovalSummary.model_validate(item) for item in items],
+        items=[
+            ApprovalSummary.model_validate(item).model_copy(
+                update={
+                    "display_indication_summary": pick_localized_text(
+                        locale,
+                        zh=item.zh_indication_summary,
+                        en=item.indication_summary,
+                        fallback=item.indication_summary,
+                    )
+                }
+            )
+            for item in items
+        ],
     )

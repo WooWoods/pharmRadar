@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiSend } from '../api/client';
 import {
+  AdminAuthStatusResponseSchema,
   AdminOverviewResponseSchema,
   AiddPaperListResponseSchema,
   ApprovalListResponseSchema,
@@ -24,6 +25,7 @@ import {
   TargetListResponseSchema,
   TrialDetailSchema,
   TrialListResponseSchema,
+  type AdminLoginRequest,
   type IpBanCreateRequest,
   type ManualArticleImportRequest,
   type RssImportRequest,
@@ -203,15 +205,52 @@ export function useClinicalResults(limit = 30) {
   });
 }
 
+export function useAdminAuth() {
+  return useQuery({
+    queryKey: ['admin-auth'],
+    queryFn: () => apiGet('/api/v1/auth/admin/me', AdminAuthStatusResponseSchema),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export function useAdminLoginMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: AdminLoginRequest) =>
+      apiSend('POST', '/api/v1/auth/admin/login', payload, AdminAuthStatusResponseSchema),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['admin-auth'], data);
+      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['security'] });
+    },
+  });
+}
+
+export function useAdminLogoutMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiSend('POST', '/api/v1/auth/admin/logout', {}, AdminAuthStatusResponseSchema),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['admin-auth'], data);
+      queryClient.removeQueries({ queryKey: ['admin-overview'] });
+      queryClient.removeQueries({ queryKey: ['security'] });
+    },
+  });
+}
+
 export interface DataSourcesParams {
   tier?: string;
   collectionLevel?: string;
   isEnabled?: boolean;
+  enabled?: boolean;
 }
 
 export function useDataSources(params: DataSourcesParams = {}) {
   return useQuery({
     queryKey: ['data-sources', params],
+    enabled: params.enabled ?? true,
     queryFn: () =>
       apiGet('/api/v1/sources', DataSourceListResponseSchema, {
         tier: params.tier,
@@ -221,9 +260,10 @@ export function useDataSources(params: DataSourcesParams = {}) {
   });
 }
 
-export function useAdminOverview() {
+export function useAdminOverview(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['admin-overview'],
+    enabled: options.enabled ?? true,
     queryFn: () => apiGet('/api/v1/admin/overview', AdminOverviewResponseSchema),
   });
 }
@@ -323,9 +363,10 @@ export function useAiddPapers(params: AiddPapersParams = {}) {
   });
 }
 
-export function useSecurityOverview() {
+export function useSecurityOverview(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['security', 'overview'],
+    enabled: options.enabled ?? true,
     queryFn: () => apiGet('/api/v1/admin/security/overview', SecurityOverviewResponseSchema),
   });
 }
@@ -335,11 +376,13 @@ export interface SecurityBlacklistParams {
   q?: string;
   limit?: number;
   offset?: number;
+  enabled?: boolean;
 }
 
 export function useSecurityBlacklist(params: SecurityBlacklistParams = {}) {
   return useQuery({
     queryKey: ['security', 'blacklist', params],
+    enabled: params.enabled ?? true,
     queryFn: () =>
       apiGet('/api/v1/admin/security/blacklist', IpBlacklistListResponseSchema, {
         active_only: params.activeOnly ?? true,
@@ -355,11 +398,13 @@ export interface SecurityEventsParams {
   eventType?: string;
   limit?: number;
   offset?: number;
+  enabled?: boolean;
 }
 
 export function useSecurityEvents(params: SecurityEventsParams = {}) {
   return useQuery({
     queryKey: ['security', 'events', params],
+    enabled: params.enabled ?? true,
     queryFn: () =>
       apiGet('/api/v1/admin/security/events', SecurityEventListResponseSchema, {
         ip_address: params.ipAddress,

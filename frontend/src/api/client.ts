@@ -65,6 +65,7 @@ export async function apiGet<T>(
 ): Promise<T> {
   const url = buildQueryUrl(path, params);
   const response = await fetch(url, {
+    credentials: 'same-origin',
     headers: { Accept: 'application/json' },
   });
 
@@ -82,6 +83,7 @@ export async function apiDelete<T>(
 ): Promise<T> {
   const response = await fetch(path, {
     method: 'DELETE',
+    credentials: 'same-origin',
     headers: { Accept: 'application/json' },
   });
 
@@ -101,6 +103,7 @@ export async function apiSend<T>(
 ): Promise<T> {
   const response = await fetch(path, {
     method,
+    credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',

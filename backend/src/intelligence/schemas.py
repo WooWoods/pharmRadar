@@ -12,8 +12,12 @@ class RdEventSummary(CustomModel):
     event_type: str
     severity: str
     title: str
+    en_title: str | None = None
     zh_title: str | None = None
+    en_summary: str | None = None
     zh_summary: str | None = None
+    display_title: str | None = None
+    display_summary: str | None = None
     event_date: date | None = None
     drug_id: int | None = None
     clinical_trial_id: int | None = None
@@ -49,9 +53,13 @@ class AiddPaperOut(CustomModel):
     source_group: str
     feed_code: str | None = None
     title: str
+    en_title: str | None = None
     zh_title: str | None = None
     abstract: str | None = None
+    en_summary: str | None = None
     zh_summary: str | None = None
+    display_title: str | None = None
+    display_summary: str | None = None
     published_at: datetime | None = None
     url: str | None = None
     evidence_tier: str

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import select
 
 from src.database import DbDep
+from src.i18n import Locale, LocaleDep, pick_localized_text, pick_required_text
 from src.intelligence.constants import EventSeverity, EventType, EvidenceTier
 from src.intelligence.models import EvidenceDoc
 from src.intelligence.schemas import (
@@ -29,6 +30,7 @@ router = APIRouter(prefix="/api/v1/intelligence", tags=["intelligence"])
 )
 async def list_events_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     event_type: Annotated[EventType | None, Query()] = None,
     severity: Annotated[EventSeverity | None, Query()] = None,
     evidence_tier: Annotated[EvidenceTier | None, Query()] = None,
@@ -57,11 +59,27 @@ async def list_events_endpoint(
     summaries: list[RdEventSummary] = []
     for item in items:
         summary = RdEventSummary.model_validate(item)
+        updates: dict[str, object] = {
+            "display_title": pick_required_text(
+                locale,
+                zh=item.zh_title,
+                en=item.en_title,
+                fallback=item.title,
+            ),
+            "display_summary": pick_localized_text(
+                locale,
+                zh=item.zh_summary,
+                en=item.en_summary,
+                fallback=item.zh_summary,
+            ),
+        }
         if item.id in ai_event_ids and not summary.is_ai_pharma:
             tags = list(summary.ai_tags)
             if "ai_pharma" not in tags:
                 tags.insert(0, "ai_pharma")
-            summary = summary.model_copy(update={"is_ai_pharma": True, "ai_tags": tags})
+            updates["is_ai_pharma"] = True
+            updates["ai_tags"] = tags
+        summary = summary.model_copy(update=updates)
         summaries.append(summary)
     return RdEventListResponse(total=total, items=summaries)
 
@@ -72,7 +90,7 @@ def _coerce_str_list(raw: object) -> list[str]:
     return [str(val) for val in raw if val is not None and str(val).strip()]
 
 
-def _to_aidd_paper_out(doc: EvidenceDoc) -> AiddPaperOut | None:
+def _to_aidd_paper_out(doc: EvidenceDoc, locale: Locale) -> AiddPaperOut | None:
     meta = doc.extra_meta
     if not isinstance(meta, dict) or meta.get("aidd_score") is None:
         return None
@@ -88,9 +106,23 @@ def _to_aidd_paper_out(doc: EvidenceDoc) -> AiddPaperOut | None:
         source_group=str(meta.get("aidd_source_group") or "other"),
         feed_code=str(meta["feed_code"]) if meta.get("feed_code") else None,
         title=doc.title,
+        en_title=doc.en_title,
         zh_title=doc.zh_title,
         abstract=doc.abstract,
+        en_summary=doc.en_summary,
         zh_summary=doc.zh_summary,
+        display_title=pick_required_text(
+            locale,
+            zh=doc.zh_title,
+            en=doc.en_title,
+            fallback=doc.title,
+        ),
+        display_summary=pick_localized_text(
+            locale,
+            zh=doc.zh_summary,
+            en=doc.en_summary,
+            fallback=doc.abstract,
+        ),
         published_at=doc.published_at,
         url=doc.url,
         evidence_tier=doc.evidence_tier,
@@ -107,8 +139,10 @@ def _to_aidd_paper_out(doc: EvidenceDoc) -> AiddPaperOut | None:
 def _matches_aidd_query(item: AiddPaperOut, needle: str) -> bool:
     fields = (
         item.title,
+        item.en_title,
         item.zh_title,
         item.abstract,
+        item.en_summary,
         item.zh_summary,
         item.source_name,
         item.authors,
@@ -126,6 +160,7 @@ def _matches_aidd_query(item: AiddPaperOut, needle: str) -> bool:
 )
 async def list_aidd_papers_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     q: Annotated[str | None, Query(max_length=128)] = None,
     subtopic: Annotated[str | None, Query(max_length=64)] = None,
     source_group: Annotated[str | None, Query(max_length=32)] = None,
@@ -147,7 +182,7 @@ async def list_aidd_papers_endpoint(
     subtopic_counter: Counter[str] = Counter()
     source_counter: Counter[str] = Counter()
     for doc in docs:
-        paper = _to_aidd_paper_out(doc)
+        paper = _to_aidd_paper_out(doc, locale)
         if paper is None:
             continue
         all_papers.append(paper)

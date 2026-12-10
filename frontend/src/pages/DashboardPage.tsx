@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { getSeverityVariant } from '../components/ui/statusVariants';
-import { useDashboardOverview } from '../hooks/usePharmQueries';
+import { useAdminAuth, useDashboardOverview } from '../hooks/usePharmQueries';
 
 const MODALITY_LABELS: Record<string, string> = {
   SMALL_MOLECULE: '小分子靶向',
@@ -19,6 +19,8 @@ const MODALITY_LABELS: Record<string, string> = {
 
 export function DashboardPage() {
   const overviewQuery = useDashboardOverview();
+  const adminAuthQuery = useAdminAuth();
+  const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
   const data = overviewQuery.data;
 
   const totalPhaseCount = Math.max(
@@ -32,7 +34,11 @@ export function DashboardPage() {
     { label: '肿瘤临床试验', value: data ? data.counts.trial_count.toLocaleString('en-US') : '—', to: '/trials' },
     { label: '雷达异动事件', value: data ? data.counts.event_count.toLocaleString('en-US') : '—', to: '/radar' },
     { label: '监管获批记录', value: data ? data.counts.approval_count.toLocaleString('en-US') : '—', to: '/approvals' },
-    { label: '文献与待复核', value: data ? `${data.counts.evidence_count.toLocaleString('en-US')} / ${data.counts.pending_review_count}` : '—', to: '/admin' },
+    {
+      label: '文献与待复核',
+      value: data ? `${data.counts.evidence_count.toLocaleString('en-US')} / ${data.counts.pending_review_count}` : '—',
+      to: isAdmin ? '/admin' : '/evidence',
+    },
   ];
 
   return (
@@ -211,9 +217,11 @@ export function DashboardPage() {
               <div className="lg:col-span-5 bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
                 <div className="px-5 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
                   <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">核心信源健康度</h2>
-                  <Link to="/admin" className="text-[13px] font-medium text-deep-teal hover:underline">
-                    采集台 ↗
-                  </Link>
+                  {isAdmin ? (
+                    <Link to="/admin" className="text-[13px] font-medium text-deep-teal hover:underline">
+                      采集台 ↗
+                    </Link>
+                  ) : null}
                 </div>
                 {data.source_health.length === 0 ? (
                   <EmptyState title="暂无已启用信源" />

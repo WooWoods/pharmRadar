@@ -31,6 +31,7 @@ class ClinicalTrial(TimestampMixin, Base):
         nullable=False,
     )
     brief_title: Mapped[str] = mapped_column(Text, nullable=False)
+    zh_brief_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     official_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     study_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     phase: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)

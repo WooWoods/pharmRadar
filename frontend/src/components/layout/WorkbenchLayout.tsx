@@ -4,8 +4,11 @@ import {
   FileText,
   GitCompare,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Menu,
   MessageSquare,
+  PanelRightOpen,
   Radar,
   Search,
   Share2,
@@ -16,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { useHealth } from '../../hooks/usePharmQueries';
+import { useAdminAuth, useAdminLogoutMutation, useHealth } from '../../hooks/usePharmQueries';
 import { AgentWorkspaceProvider } from '../agent/workspace';
 import { useAgentWorkspace } from '../agent/workspaceContext';
 import { CommandSearchModal } from '../CommandSearchModal';
@@ -35,6 +38,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   end?: boolean;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -46,7 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/trials', label: '临床试验追踪', icon: GitCompare },
   { to: '/evidence', label: '医学证据与终点', icon: FileText },
   { to: '/approvals', label: '监管获批与周报', icon: ShieldCheck },
-  { to: '/admin', label: '采集与复核台', icon: SlidersHorizontal },
+  { to: '/admin', label: '采集与复核台', icon: SlidersHorizontal, adminOnly: true },
 ];
 
 // Right-hand chat rail. Widths follow the right-panel sizes already used in the
@@ -54,6 +58,23 @@ const NAV_ITEMS: NavItem[] = [
 // drawer instead, so exactly one ChatPanel instance is mounted at any time.
 const CHAT_RAIL_CLASS = 'hidden xl:flex xl:w-[390px] 2xl:w-[430px]';
 const XL_MEDIA_QUERY = '(min-width: 1280px)';
+const CHAT_RAIL_STORAGE_KEY = 'pharmradar.chat.railOpen';
+
+function readChatRailOpen(): boolean {
+  try {
+    return localStorage.getItem(CHAT_RAIL_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function writeChatRailOpen(open: boolean): void {
+  try {
+    localStorage.setItem(CHAT_RAIL_STORAGE_KEY, open ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors (e.g. private browsing restrictions).
+  }
+}
 
 function useIsXl(): boolean {
   const [isXl, setIsXl] = useState(() =>
@@ -75,10 +96,18 @@ function useIsXl(): boolean {
 function SidebarContent({
   onNavigate,
   healthStatus,
+  isAdmin,
+  adminUsername,
+  onLogout,
 }: {
   onNavigate?: () => void;
   healthStatus: 'ok' | 'loading' | 'error';
+  isAdmin: boolean;
+  adminUsername?: string | null;
+  onLogout: () => void;
 }) {
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+
   return (
     <div className="flex flex-col justify-between h-full">
       <div className="flex flex-col">
@@ -95,7 +124,7 @@ function SidebarContent({
         </div>
 
         <nav className="p-2 flex flex-col gap-1" aria-label="工作台模块">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -126,7 +155,7 @@ function SidebarContent({
         </nav>
       </div>
 
-      <div className="p-4 border-t border-hairline-border flex flex-col gap-1">
+      <div className="p-4 border-t border-hairline-border flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[12px] font-medium text-slate-ink">
             {healthStatus === 'ok'
@@ -147,6 +176,32 @@ function SidebarContent({
           />
         </div>
         <span className="text-[12px] text-slate-muted">CT.gov · openFDA · PubMed</span>
+        {isAdmin ? (
+          <div className="pt-2 mt-1 border-t border-hairline-border flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-deep-teal truncate">
+              管理员 · {adminUsername || 'admin'}
+            </span>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 text-[12px] text-slate-muted hover:text-slate-ink"
+            >
+              <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>退出</span>
+            </button>
+          </div>
+        ) : (
+          <div className="pt-2 mt-1 border-t border-hairline-border">
+            <Link
+              to="/admin"
+              onClick={onNavigate}
+              className="inline-flex items-center gap-1.5 text-[12px] text-slate-muted hover:text-deep-teal transition-colors"
+            >
+              <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>管理员登录</span>
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -179,9 +234,22 @@ function WorkbenchShell({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatRailOpen, setChatRailOpen] = useState<boolean>(readChatRailOpen);
+  const [chatRailMounted, setChatRailMounted] = useState<boolean>(chatRailOpen);
   const isXl = useIsXl();
+
+  const setDesktopChatOpen = (next: boolean) => {
+    setChatRailOpen(next);
+    if (next) setChatRailMounted(true);
+    writeChatRailOpen(next);
+  };
   const healthQuery = useHealth();
+  const adminAuthQuery = useAdminAuth();
+  const logoutMutation = useAdminLogoutMutation();
   const { open: artifactPanelOpen } = useAgentWorkspace();
+
+  const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
+  const adminUsername = adminAuthQuery.data?.username;
 
   const healthStatus: 'ok' | 'loading' | 'error' = healthQuery.isLoading
     ? 'loading'
@@ -225,13 +293,27 @@ function WorkbenchShell({
           >
             <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
-          <SidebarContent onNavigate={() => setMobileNavOpen(false)} healthStatus={healthStatus} />
+          <SidebarContent
+            onNavigate={() => setMobileNavOpen(false)}
+            healthStatus={healthStatus}
+            isAdmin={isAdmin}
+            adminUsername={adminUsername}
+            onLogout={() => {
+              logoutMutation.mutate();
+              setMobileNavOpen(false);
+            }}
+          />
         </aside>
       ) : null}
 
       {/* Desktop Left Navigation Sidebar */}
       <aside className="hidden lg:flex w-52 shrink-0 min-h-screen flex-col bg-panel-white border-r border-hairline-border">
-        <SidebarContent healthStatus={healthStatus} />
+        <SidebarContent
+          healthStatus={healthStatus}
+          isAdmin={isAdmin}
+          adminUsername={adminUsername}
+          onLogout={() => logoutMutation.mutate()}
+        />
       </aside>
 
       {/* Main Content Area */}
@@ -272,6 +354,19 @@ function WorkbenchShell({
                 ⌘K
               </kbd>
             </button>
+            {isXl && !chatRailOpen ? (
+              <button
+                type="button"
+                onClick={() => setDesktopChatOpen(true)}
+                aria-label="展开 AI 情报助手"
+                aria-expanded={false}
+                title="展开 AI 情报助手"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-lab-canvas border border-hairline-border text-[13px] font-medium text-slate-ink hover:border-deep-teal hover:text-deep-teal transition-colors duration-150 ease-out shrink-0"
+              >
+                <PanelRightOpen className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
+                <span>AI 情报助手</span>
+              </button>
+            ) : null}
             {actions}
           </div>
         </header>
@@ -282,19 +377,24 @@ function WorkbenchShell({
       {/* Artifact Panel — sits left of the chat rail, pushing the main content. */}
       {isXl && artifactPanelOpen ? (
         <Suspense fallback={<div className="w-[560px] shrink-0 bg-panel-white border-l border-hairline-border" />}>
-          <ArtifactPanel variant="rail" />
+          <ArtifactPanel variant="rail" chatRailOpen={chatRailOpen} />
         </Suspense>
       ) : null}
 
       {/* Right Chat Rail — pinned in the viewport while the page scrolls. */}
-      {isXl ? (
+      {isXl && chatRailMounted ? (
         <aside
           aria-label="对话区"
           data-slot="chat"
-          className={`${CHAT_RAIL_CLASS} shrink-0 self-start sticky top-0 h-screen flex-col bg-panel-white border-l border-hairline-border`}
+          aria-hidden={!chatRailOpen}
+          className={
+            chatRailOpen
+              ? `${CHAT_RAIL_CLASS} shrink-0 self-start sticky top-0 h-screen flex-col bg-panel-white border-l border-hairline-border`
+              : 'hidden'
+          }
         >
           <Suspense fallback={<div className="h-full w-full bg-panel-white" />}>
-            <ChatPanel />
+            <ChatPanel onCollapse={() => setDesktopChatOpen(false)} />
           </Suspense>
         </aside>
       ) : null}

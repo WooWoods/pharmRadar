@@ -9,6 +9,8 @@ class TrialDrugOut(CustomModel):
 
     drug_id: int
     canonical_name: str
+    zh_name: str | None = None
+    display_name: str | None = None
     modality: str
     intervention_name: str | None = None
     arm_role: str | None = None
@@ -32,6 +34,9 @@ class TrialEvidenceOut(CustomModel):
     source_name: str
     external_id: str
     title: str
+    en_title: str | None = None
+    zh_title: str | None = None
+    display_title: str | None = None
     published_at: datetime | None = None
     url: str | None = None
     evidence_tier: str
@@ -45,6 +50,8 @@ class TrialSummary(CustomModel):
     nct_id: str
     registry_name: str
     brief_title: str
+    zh_brief_title: str | None = None
+    display_title: str | None = None
     phase: str | None = None
     overall_status: str | None = None
     enrollment_count: int | None = None

@@ -1,5 +1,6 @@
 import ipaddress
 from datetime import datetime
+from typing import Literal
 
 from pydantic import Field, field_validator
 
@@ -120,3 +121,19 @@ class SecurityOverviewResponse(CustomModel):
     events_last_24h: int
     event_breakdown: list[SecurityEventTypeCount]
     top_offenders: list[TopOffenderIp]
+
+
+class AdminLoginRequest(CustomModel):
+    """Credentials payload for administrator sign-in."""
+
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class AdminAuthStatusResponse(CustomModel):
+    """Current administrator authentication state."""
+
+    authenticated: bool
+    username: str | None = None
+    role: Literal["admin"] | None = None
+    configured: bool

@@ -1,9 +1,14 @@
-import { CheckCircle2, Rss, ShieldAlert, Upload, X } from 'lucide-react';
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Lock, LogOut, Rss, ShieldAlert, ShieldCheck, Upload, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ApiError } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import {
+  useAdminAuth,
+  useAdminLoginMutation,
+  useAdminLogoutMutation,
   useAdminOverview,
   useBanIpMutation,
   useDataSources,
@@ -16,7 +21,134 @@ import {
   useUnbanIpMutation,
 } from '../hooks/usePharmQueries';
 
+function AdminLoginCard({ configured }: { configured: boolean }) {
+  const [username, setUsername] = useState('admin');
+  const [password, setPassword] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const loginMutation = useAdminLoginMutation();
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setErrorMessage('');
+    try {
+      await loginMutation.mutateAsync({ username: username.trim(), password });
+      setPassword('');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : '登录失败，请检查账号或密码');
+    }
+  }
+
+  return (
+    <WorkbenchLayout
+      title="管理员身份验证"
+      subtitle="采集与复核台仅限管理员访问，请先登录"
+    >
+      <main className="flex-1 flex items-center justify-center p-4 lg:p-8">
+        <section className="w-full max-w-md bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
+          <div className="px-6 py-4 border-b border-hairline-border bg-light-surface-variant flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded bg-deep-teal text-on-deep-teal flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" strokeWidth={1.5} />
+            </div>
+            <div>
+              <h2 className="text-[16px] leading-[22px] font-semibold text-slate-ink">管理员登录</h2>
+              <p className="text-[12px] text-slate-muted">仅授权管理员可进入采集与复核台</p>
+            </div>
+          </div>
+
+          <form onSubmit={(e) => void handleSubmit(e)} className="p-6 flex flex-col gap-4">
+            {!configured ? (
+              <div
+                role="alert"
+                className="rounded border border-warning-30 bg-warning-95 px-3 py-2.5 text-[12px] text-slate-ink"
+              >
+                服务端尚未配置管理员密码（环境变量 <code className="font-mono">SECURITY_ADMIN_PASSWORD</code>），当前禁止访问管理功能。
+              </div>
+            ) : null}
+
+            {errorMessage ? (
+              <div
+                role="alert"
+                className="rounded border border-error-30 bg-error-95 px-3 py-2.5 text-[13px] text-error-30"
+              >
+                {errorMessage}
+              </div>
+            ) : null}
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="admin-login-username" className="text-[13px] font-medium text-slate-ink">
+                管理员账号
+              </label>
+              <input
+                id="admin-login-username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="rounded border border-hairline-border bg-panel-white px-3 py-2 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="admin-login-password" className="text-[13px] font-medium text-slate-ink">
+                管理员密码
+              </label>
+              <input
+                id="admin-login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="请输入管理员密码"
+                className="rounded border border-hairline-border bg-panel-white px-3 py-2 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={!configured || loginMutation.isPending}
+              className="mt-1 inline-flex items-center justify-center gap-2 rounded bg-deep-teal px-4 py-2 text-[13px] font-medium text-on-deep-teal hover:bg-primary-40 disabled:opacity-50 transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4" strokeWidth={1.5} />
+              <span>{loginMutation.isPending ? '正在验证...' : '登录采集与复核台'}</span>
+            </button>
+          </form>
+        </section>
+      </main>
+    </WorkbenchLayout>
+  );
+}
+
 export function AdminPage() {
+  const adminAuthQuery = useAdminAuth();
+
+  if (adminAuthQuery.isLoading) {
+    return (
+      <WorkbenchLayout
+        title="采集监控与人工复核台"
+        subtitle="正在验证管理员会话..."
+      >
+        <main className="p-4 lg:p-6">
+          <TableSkeleton rows={4} cols={4} />
+        </main>
+      </WorkbenchLayout>
+    );
+  }
+
+  const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
+  if (!isAdmin) {
+    return <AdminLoginCard configured={adminAuthQuery.data?.configured ?? false} />;
+  }
+
+  return <AdminConsoleContent username={adminAuthQuery.data?.username ?? 'admin'} />;
+}
+
+function AdminConsoleContent({ username }: { username: string }) {
+  const queryClient = useQueryClient();
+  const logoutMutation = useAdminLogoutMutation();
   const [activeTab, setActiveTab] = useState<'sources' | 'import' | 'queue' | 'security'>('sources');
   const [levelFilter, setLevelFilter] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
@@ -52,6 +184,19 @@ export function AdminPage() {
   const securityEventsQuery = useSecurityEvents({ limit: 50 });
   const banIpMutation = useBanIpMutation();
   const unbanIpMutation = useUnbanIpMutation();
+
+  const hasUnauthorizedError = [
+    adminOverviewQuery.error,
+    securityOverviewQuery.error,
+    securityBlacklistQuery.error,
+    securityEventsQuery.error,
+  ].some((err) => err instanceof ApiError && err.status === 401);
+
+  useEffect(() => {
+    if (hasUnauthorizedError) {
+      void queryClient.invalidateQueries({ queryKey: ['admin-auth'] });
+    }
+  }, [hasUnauthorizedError, queryClient]);
 
   const sources = levelFilter
     ? filteredSourcesQuery.data?.items ?? []
@@ -141,6 +286,17 @@ export function AdminPage() {
     <WorkbenchLayout
       title="采集监控与人工复核台"
       subtitle="精选信源管理、同步任务流水、人工投喂与待复核药物队列"
+      actions={
+        <button
+          type="button"
+          onClick={() => logoutMutation.mutate()}
+          disabled={logoutMutation.isPending}
+          className="inline-flex items-center gap-1.5 rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] font-medium text-slate-ink hover:bg-lab-canvas disabled:opacity-50"
+        >
+          <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+          <span>退出管理员 ({username})</span>
+        </button>
+      }
     >
       <main className="p-4 lg:p-6 flex flex-col gap-5">
         {notice ? (
