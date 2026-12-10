@@ -4,6 +4,7 @@ import {
   AdminOverviewResponseSchema,
   AiddPaperListResponseSchema,
   ApprovalListResponseSchema,
+  ChatStatusResponseSchema,
   ClinicalResultListResponseSchema,
   DashboardOverviewResponseSchema,
   DataSourceListResponseSchema,
@@ -32,6 +33,15 @@ export function useHealth() {
   return useQuery({
     queryKey: ['health'],
     queryFn: () => apiGet('/health', HealthResponseSchema),
+    retry: 1,
+    staleTime: 30_000,
+  });
+}
+
+export function useChatStatus() {
+  return useQuery({
+    queryKey: ['chat-status'],
+    queryFn: () => apiGet('/api/v1/chat/status', ChatStatusResponseSchema),
     retry: 1,
     staleTime: 30_000,
   });

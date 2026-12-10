@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/chat/chat.css";
 
 @theme {
   --color-deep-teal: #0F766E;

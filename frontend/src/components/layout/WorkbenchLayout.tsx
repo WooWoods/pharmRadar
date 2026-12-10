@@ -5,6 +5,7 @@ import {
   GitCompare,
   LayoutDashboard,
   Menu,
+  MessageSquare,
   Radar,
   Search,
   Share2,
@@ -13,10 +14,21 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useHealth } from '../../hooks/usePharmQueries';
+import { AgentWorkspaceProvider } from '../agent/workspace';
+import { useAgentWorkspace } from '../agent/workspaceContext';
 import { CommandSearchModal } from '../CommandSearchModal';
+
+// The chat panel pulls in the markdown, KaTeX and highlighting libraries, so it
+// is split into its own chunk instead of weighing down the workbench bundle.
+const ChatPanel = lazy(() =>
+  import('../chat/ChatPanel').then((module) => ({ default: module.ChatPanel })),
+);
+const ArtifactPanel = lazy(() =>
+  import('../agent/ArtifactPanel').then((module) => ({ default: module.ArtifactPanel })),
+);
 
 interface NavItem {
   to: string;
@@ -36,6 +48,29 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/approvals', label: '监管获批与周报', icon: ShieldCheck },
   { to: '/admin', label: '采集与复核台', icon: SlidersHorizontal },
 ];
+
+// Right-hand chat rail. Widths follow the right-panel sizes already used in the
+// design (390px from xl, 430px from 2xl). Below xl the same panel is shown as a
+// drawer instead, so exactly one ChatPanel instance is mounted at any time.
+const CHAT_RAIL_CLASS = 'hidden xl:flex xl:w-[390px] 2xl:w-[430px]';
+const XL_MEDIA_QUERY = '(min-width: 1280px)';
+
+function useIsXl(): boolean {
+  const [isXl, setIsXl] = useState(() =>
+    typeof window.matchMedia === 'function' ? window.matchMedia(XL_MEDIA_QUERY).matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia(XL_MEDIA_QUERY);
+    const onChange = (event: MediaQueryListEvent) => setIsXl(event.matches);
+    setIsXl(mediaQuery.matches);
+    mediaQuery.addEventListener('change', onChange);
+    return () => mediaQuery.removeEventListener('change', onChange);
+  }, []);
+
+  return isXl;
+}
 
 function SidebarContent({
   onNavigate,
@@ -117,7 +152,20 @@ function SidebarContent({
   );
 }
 
-export function WorkbenchLayout({
+export function WorkbenchLayout(props: {
+  title: string;
+  subtitle?: string;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <AgentWorkspaceProvider>
+      <WorkbenchShell {...props} />
+    </AgentWorkspaceProvider>
+  );
+}
+
+function WorkbenchShell({
   title,
   subtitle,
   actions,
@@ -130,7 +178,10 @@ export function WorkbenchLayout({
 }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const isXl = useIsXl();
   const healthQuery = useHealth();
+  const { open: artifactPanelOpen } = useAgentWorkspace();
 
   const healthStatus: 'ok' | 'loading' | 'error' = healthQuery.isLoading
     ? 'loading'
@@ -204,6 +255,14 @@ export function WorkbenchLayout({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setChatOpen(true)}
+              aria-label="打开对话区"
+              className="xl:hidden inline-flex items-center justify-center w-8 h-8 rounded border border-hairline-border text-slate-ink hover:bg-neutral-95 shrink-0"
+            >
+              <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
               onClick={() => setCmdkOpen(true)}
               className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded bg-lab-canvas border border-hairline-border text-[13px] text-slate-muted hover:border-deep-teal transition-colors duration-150 ease-out"
             >
@@ -219,6 +278,53 @@ export function WorkbenchLayout({
 
         <div className="flex-1 min-w-0 flex flex-col">{children}</div>
       </div>
+
+      {/* Artifact Panel — sits left of the chat rail, pushing the main content. */}
+      {isXl && artifactPanelOpen ? (
+        <Suspense fallback={<div className="w-[560px] shrink-0 bg-panel-white border-l border-hairline-border" />}>
+          <ArtifactPanel variant="rail" />
+        </Suspense>
+      ) : null}
+
+      {/* Right Chat Rail — pinned in the viewport while the page scrolls. */}
+      {isXl ? (
+        <aside
+          aria-label="对话区"
+          data-slot="chat"
+          className={`${CHAT_RAIL_CLASS} shrink-0 self-start sticky top-0 h-screen flex-col bg-panel-white border-l border-hairline-border`}
+        >
+          <Suspense fallback={<div className="h-full w-full bg-panel-white" />}>
+            <ChatPanel />
+          </Suspense>
+        </aside>
+      ) : null}
+
+      {/* Chat Drawer — same panel below xl, where the rail is not shown. */}
+      {!isXl && chatOpen ? (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-slate-ink/30"
+            onClick={() => setChatOpen(false)}
+            aria-hidden="true"
+          />
+          <aside
+            aria-label="对话区"
+            data-slot="chat"
+            className="fixed inset-y-0 right-0 z-50 w-full max-w-[430px] flex flex-col bg-panel-white border-l border-hairline-border"
+          >
+            <Suspense fallback={<div className="h-full w-full bg-panel-white" />}>
+              <ChatPanel onClose={() => setChatOpen(false)} />
+            </Suspense>
+          </aside>
+        </>
+      ) : null}
+
+      {/* Artifact Drawer — full-screen above the chat drawer below xl. */}
+      {!isXl && artifactPanelOpen ? (
+        <Suspense fallback={null}>
+          <ArtifactPanel variant="drawer" />
+        </Suspense>
+      ) : null}
 
       <CommandSearchModal open={cmdkOpen} onClose={() => setCmdkOpen(false)} />
     </div>

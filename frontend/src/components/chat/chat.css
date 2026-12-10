@@ -1,0 +1,184 @@
+@import "katex/dist/katex.min.css";
+@import "highlight.js/styles/github.css";
+
+/* Markdown output of chat messages. Kept unlayered so it wins over Tailwind's
+   preflight reset; sizes are fixed to the 13px body used across the workbench. */
+.chat-message {
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.chat-message > *:first-child {
+  margin-top: 0;
+}
+
+.chat-message > *:last-child {
+  margin-bottom: 0;
+}
+
+.chat-message p {
+  margin: 0.5em 0;
+}
+
+.chat-message h1,
+.chat-message h2,
+.chat-message h3,
+.chat-message h4 {
+  margin: 0.8em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.chat-message h1 {
+  font-size: 1.25em;
+}
+
+.chat-message h2 {
+  font-size: 1.15em;
+}
+
+.chat-message h3,
+.chat-message h4 {
+  font-size: 1.05em;
+}
+
+.chat-message ul,
+.chat-message ol {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+.chat-message ul {
+  list-style: disc;
+}
+
+.chat-message ol {
+  list-style: decimal;
+}
+
+.chat-message li {
+  margin: 0.2em 0;
+}
+
+.chat-message li > p {
+  margin: 0;
+}
+
+.chat-message a {
+  color: var(--color-deep-teal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chat-message blockquote {
+  margin: 0.6em 0;
+  padding-left: 0.75em;
+  border-left: 2px solid var(--color-hairline-border);
+  color: var(--color-slate-muted);
+}
+
+.chat-message hr {
+  margin: 0.8em 0;
+  border: 0;
+  border-top: 1px solid var(--color-hairline-border);
+}
+
+.chat-message code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background-color: var(--color-neutral-95);
+}
+
+.chat-message pre {
+  margin: 0.6em 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-hairline-border);
+  border-radius: 6px;
+  background-color: var(--color-lab-canvas);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-x: auto;
+}
+
+.chat-message pre code {
+  padding: 0;
+  background-color: transparent;
+  font-size: inherit;
+}
+
+.chat-message .hljs {
+  background-color: transparent;
+}
+
+.chat-message table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0.6em 0;
+  border-collapse: collapse;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.chat-message th,
+.chat-message td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--color-hairline-border);
+  text-align: left;
+}
+
+.chat-message thead tr {
+  background-color: var(--color-neutral-95);
+}
+
+.chat-message img {
+  max-width: 100%;
+  height: auto;
+}
+
+.chat-message .katex-display {
+  padding: 0.2em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chat-code {
+  position: relative;
+}
+
+.chat-code pre {
+  padding-right: 3.5rem;
+}
+
+.chat-code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-hairline-border);
+  border-radius: 4px;
+  background-color: var(--color-panel-white);
+  color: var(--color-slate-muted);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.chat-code-copy::before {
+  content: '复制';
+}
+
+.chat-code-copy[data-copied='true']::before {
+  content: '已复制';
+}
+
+.chat-code:hover .chat-code-copy,
+.chat-code-copy:focus-visible {
+  opacity: 1;
+}
