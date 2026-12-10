@@ -73,7 +73,10 @@ export function RadarPage() {
         <div className="relative min-w-[200px] flex-1 max-w-xs">
           <Search className="w-4 h-4 text-slate-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
+            id="radar-search"
+            name="radar_search"
             type="search"
+            aria-label="搜索事件标题或中文摘要"
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -108,6 +111,8 @@ export function RadarPage() {
         </div>
 
         <select
+          id="radar-event-type"
+          name="event_type"
           aria-label="事件类型筛选"
           value={eventType}
           disabled={riskOnly}
@@ -147,6 +152,8 @@ export function RadarPage() {
         </div>
 
         <select
+          id="radar-evidence-tier"
+          name="evidence_tier"
           aria-label="证据等级筛选"
           value={evidenceTier}
           onChange={(e) => setEvidenceTier(e.target.value)}

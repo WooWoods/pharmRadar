@@ -67,6 +67,8 @@ export function CommandSearchModal({
         <div className="px-4 py-3 border-b border-hairline-border flex items-center gap-2.5">
           <Search className="w-4 h-4 text-deep-teal shrink-0" strokeWidth={1.5} />
           <input
+            id="command-search-input"
+            name="command_search"
             ref={inputRef}
             type="text"
             value={rawInput}

@@ -111,7 +111,22 @@ async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
             .order_by(desc(func.count(trial_models.ClinicalTrial.id)))
         )
     ).all()
-    phase_dist = [{"name": row[0], "value": int(row[1])} for row in phase_rows]
+    raw_phase_dist = [{"name": row[0], "value": int(row[1])} for row in phase_rows]
+    if len(raw_phase_dist) > 8:
+        top_phases = raw_phase_dist[:8]
+        tail_sum = sum(item["value"] for item in raw_phase_dist[8:])
+        existing_other = next(
+            (item for item in top_phases if item["name"].upper() in {"OTHER", "OTHERS"}),
+            None,
+        )
+        if existing_other is not None:
+            existing_other["name"] = "OTHER"
+            existing_other["value"] += tail_sum
+        elif tail_sum > 0:
+            top_phases.append({"name": "OTHER", "value": tail_sum})
+        phase_dist = top_phases
+    else:
+        phase_dist = raw_phase_dist
 
     modality_rows = (
         await session.execute(

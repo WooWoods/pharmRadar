@@ -250,6 +250,8 @@ export function AiddFrontierPage() {
                 strokeWidth={1.5}
               />
               <input
+                id="aidd-search"
+                name="aidd_search"
                 type="search"
                 value={rawSearch}
                 onChange={(e) => setRawSearch(e.target.value)}
@@ -286,6 +288,8 @@ export function AiddFrontierPage() {
             </div>
 
             <select
+              id="aidd-pub-filter"
+              name="pub_filter"
               aria-label="出版类型筛选"
               value={pubFilter}
               onChange={(e) => setPubFilter(e.target.value as PubFilter)}
@@ -298,6 +302,8 @@ export function AiddFrontierPage() {
 
             <label className="inline-flex items-center gap-2 text-[13px] text-slate-ink cursor-pointer select-none">
               <input
+                id="aidd-oncology-only"
+                name="oncology_only"
                 type="checkbox"
                 checked={oncologyOnly}
                 onChange={(e) => setOncologyOnly(e.target.checked)}
@@ -307,6 +313,8 @@ export function AiddFrontierPage() {
             </label>
 
             <select
+              id="aidd-sort-mode"
+              name="sort_mode"
               aria-label="排序方式"
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}

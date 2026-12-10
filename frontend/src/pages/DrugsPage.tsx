@@ -6,11 +6,14 @@ import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import {
   EmptyState,
   ErrorState,
+  PaginationBar,
   StatusBadge,
   TableSkeleton,
 } from '../components/ui/AsyncState';
 import { getPhaseVariant } from '../components/ui/statusVariants';
 import { useDrugDetail, useDrugs } from '../hooks/usePharmQueries';
+
+const PAGE_SIZE = 60;
 
 export function DrugsPage() {
   const [searchParams] = useSearchParams();
@@ -22,6 +25,7 @@ export function DrugsPage() {
   const [targetFilter, setTargetFilter] = useState(searchParams.get('target') ?? '');
   const [aiPharmaOnly, setAiPharmaOnly] = useState(searchParams.get('ai_pharma_only') === 'true');
   const [density, setDensity] = useState<'compact' | 'standard'>('compact');
+  const [offset, setOffset] = useState(0);
   const [selectedDrugId, setSelectedDrugId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -41,13 +45,22 @@ export function DrugsPage() {
     return () => window.clearTimeout(timer);
   }, [rawSearch, isComposing]);
 
+  const hasFilter = Boolean(
+    debouncedQuery || modalityFilter || phaseFilter || targetFilter.trim() || aiPharmaOnly,
+  );
+
+  useEffect(() => {
+    setOffset(0);
+  }, [debouncedQuery, modalityFilter, phaseFilter, targetFilter, aiPharmaOnly]);
+
   const drugsQuery = useDrugs({
     q: debouncedQuery || undefined,
     modality: modalityFilter || undefined,
     phase: phaseFilter || undefined,
     target: targetFilter.trim() || undefined,
     aiPharmaOnly,
-    limit: 60,
+    limit: PAGE_SIZE,
+    offset,
   });
 
   const items = drugsQuery.data?.items ?? [];
@@ -106,7 +119,10 @@ export function DrugsPage() {
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="w-4 h-4 text-slate-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
+            id="drugs-search"
+            name="drugs_search"
             type="search"
+            aria-label="检索药物代号、通用名或别名"
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -120,6 +136,8 @@ export function DrugsPage() {
         </div>
 
         <input
+          id="drugs-target-filter"
+          name="target_filter"
           type="text"
           aria-label="HGNC 靶点符号筛选"
           value={targetFilter}
@@ -129,6 +147,8 @@ export function DrugsPage() {
         />
 
         <select
+          id="drugs-phase-filter"
+          name="phase_filter"
           aria-label="最高阶段筛选"
           value={phaseFilter}
           onChange={(e) => setPhaseFilter(e.target.value)}
@@ -143,6 +163,8 @@ export function DrugsPage() {
         </select>
 
         <select
+          id="drugs-modality-filter"
+          name="modality_filter"
           aria-label="药物模态筛选"
           value={modalityFilter}
           onChange={(e) => setModalityFilter(e.target.value)}
@@ -185,60 +207,73 @@ export function DrugsPage() {
             {drugsQuery.isLoading ? (
               <TableSkeleton rows={8} cols={5} />
             ) : drugsQuery.isError ? (
-              <ErrorState message={drugsQuery.error.message} onRetry={() => void drugsQuery.refetch()} />
+              <ErrorState
+                message={drugsQuery.error.message}
+                error={drugsQuery.error}
+                onRetry={() => void drugsQuery.refetch()}
+              />
             ) : items.length === 0 ? (
               <EmptyState title="未找到匹配抗癌药物" />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-lab-canvas border-b border-hairline-border">
-                    <tr>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">标准名称 / INN</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">药物模态</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">作用靶点</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">最高阶段</th>
-                      <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">试验数</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-hairline-border">
-                    {items.map((drug) => {
-                      const active = activeDrugId === drug.id;
-                      return (
-                        <tr
-                          key={drug.id}
-                          onClick={() => setSelectedDrugId(drug.id)}
-                          className={`cursor-pointer transition-colors duration-150 ease-out ${
-                            active ? 'bg-light-primary-container' : 'hover:bg-lab-canvas'
-                          }`}
-                        >
-                          <td className={`px-3 ${rowPad}`}>
-                            <div className="flex items-center gap-1.5 whitespace-nowrap">
-                              <span className="text-[13px] font-medium text-slate-ink">{drug.canonical_name}</span>
-                              {drug.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
-                            </div>
-                            {drug.inn_name ? (
-                              <div className="text-[12px] text-slate-muted whitespace-nowrap">{drug.inn_name}</div>
-                            ) : null}
-                          </td>
-                          <td className={`px-3 ${rowPad} text-[13px] text-slate-ink whitespace-nowrap`}>{drug.modality}</td>
-                          <td className={`px-3 ${rowPad} text-[13px] text-slate-muted whitespace-nowrap`}>
-                            {drug.targets.length > 0 ? drug.targets.join(', ') : '—'}
-                          </td>
-                          <td className={`px-3 ${rowPad} whitespace-nowrap`}>
-                            <StatusBadge
-                              label={drug.highest_phase ?? '未知'}
-                              variant={getPhaseVariant(drug.highest_phase)}
-                            />
-                          </td>
-                          <td className={`px-3 ${rowPad} text-right font-mono text-[13px] text-slate-ink tabular-nums whitespace-nowrap`}>
-                            {drug.trial_count}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-lab-canvas border-b border-hairline-border">
+                      <tr>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">标准名称 / INN</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">药物模态</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">作用靶点</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">最高阶段</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">试验数</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline-border">
+                      {items.map((drug) => {
+                        const active = activeDrugId === drug.id;
+                        return (
+                          <tr
+                            key={drug.id}
+                            onClick={() => setSelectedDrugId(drug.id)}
+                            className={`cursor-pointer transition-colors duration-150 ease-out ${
+                              active ? 'bg-light-primary-container' : 'hover:bg-lab-canvas'
+                            }`}
+                          >
+                            <td className={`px-3 ${rowPad}`}>
+                              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                <span className="text-[13px] font-medium text-slate-ink">{drug.canonical_name}</span>
+                                {drug.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
+                              </div>
+                              {drug.inn_name ? (
+                                <div className="text-[12px] text-slate-muted whitespace-nowrap">{drug.inn_name}</div>
+                              ) : null}
+                            </td>
+                            <td className={`px-3 ${rowPad} text-[13px] text-slate-ink whitespace-nowrap`}>{drug.modality}</td>
+                            <td className={`px-3 ${rowPad} text-[13px] text-slate-muted whitespace-nowrap`}>
+                              {drug.targets.length > 0 ? drug.targets.join(', ') : '—'}
+                            </td>
+                            <td className={`px-3 ${rowPad} whitespace-nowrap`}>
+                              <StatusBadge
+                                label={drug.highest_phase ?? '未知'}
+                                variant={getPhaseVariant(drug.highest_phase)}
+                              />
+                            </td>
+                            <td className={`px-3 ${rowPad} text-right font-mono text-[13px] text-slate-ink tabular-nums whitespace-nowrap`}>
+                              {drug.trial_count}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  offset={offset}
+                  limit={PAGE_SIZE}
+                  total={drugsQuery.data?.total ?? 0}
+                  hasFilter={hasFilter}
+                  onPageChange={setOffset}
+                />
+              </>
             )}
           </section>
         </main>

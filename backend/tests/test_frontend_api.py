@@ -402,3 +402,43 @@ async def test_evidence_admin_imports_exports_and_openapi(
         "/api/v1/reports/weekly.md",
     ):
         assert expected_path in paths, f"Missing from OpenAPI: {expected_path}"
+
+
+async def test_dashboard_phase_dist_caps_long_tail(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    phases = [
+        "PHASE2",
+        "PHASE1",
+        "PHASE3",
+        "PHASE4",
+        "EARLY_PHASE1",
+        "PHASE1/PHASE2",
+        "PHASE2/PHASE3",
+        "UNSPECIFIED",
+        "Pilot clinical trial",
+        "Post-marketing clinical trial",
+        "Phase-0",
+    ]
+    for idx, phase_name in enumerate(phases):
+        count = 2 if idx == 0 else 1
+        for sub in range(count):
+            db_session.add(
+                ClinicalTrial(
+                    nct_id=f"NCT9900{idx:02d}{sub:02d}",
+                    registry_name="CT.gov",
+                    brief_title=f"Phase test trial {idx}-{sub}",
+                    phase=phase_name,
+                    overall_status="RECRUITING",
+                )
+            )
+    await db_session.commit()
+    portal_service.invalidate_dashboard_cache()
+
+    resp = await client.get("/api/v1/dashboard/overview")
+    assert resp.status_code == 200
+    phase_dist = resp.json()["phase_dist"]
+    assert len(phase_dist) == 9
+    assert phase_dist[-1] == {"name": "OTHER", "value": 3}
+    assert sum(item["value"] for item in phase_dist) == 12

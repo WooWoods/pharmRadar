@@ -45,7 +45,10 @@ export function EvidencePage() {
         <div className="relative flex-1 min-w-[220px] max-w-md">
           <Search className="w-4 h-4 text-slate-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
+            id="evidence-search"
+            name="evidence_search"
             type="search"
+            aria-label="全文检索文献标题、摘要或药物代号"
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -59,6 +62,8 @@ export function EvidencePage() {
         </div>
 
         <select
+          id="evidence-doc-type"
+          name="doc_type"
           aria-label="文档类型筛选"
           value={docType}
           onChange={(e) => setDocType(e.target.value)}

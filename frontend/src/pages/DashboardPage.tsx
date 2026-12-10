@@ -5,6 +5,18 @@ import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../component
 import { getSeverityVariant } from '../components/ui/statusVariants';
 import { useDashboardOverview } from '../hooks/usePharmQueries';
 
+const MODALITY_LABELS: Record<string, string> = {
+  SMALL_MOLECULE: '小分子靶向',
+  MONOCLONAL_ANTIBODY: '单克隆抗体',
+  CELL_THERAPY: '细胞治疗',
+  VACCINE: '肿瘤疫苗',
+  BISPECIFIC: '双抗 / 多抗',
+  ADC: '偶联药物 (ADC)',
+  PROTAC: '蛋白降解剂',
+  NUCLEIC_ACID: '核酸药物',
+  OTHER: '其他',
+};
+
 export function DashboardPage() {
   const overviewQuery = useDashboardOverview();
   const data = overviewQuery.data;
@@ -88,7 +100,7 @@ export function DashboardPage() {
                           <div className="flex items-center justify-between text-[13px]">
                             <span className="font-medium text-slate-ink">{item.name}</span>
                             <span className="font-mono text-slate-muted tabular-nums">
-                              {item.value} ({pct}%)
+                              {item.value.toLocaleString('en-US')} ({pct}%)
                             </span>
                           </div>
                           <div className="w-full h-2 rounded-full bg-lab-canvas border border-hairline-border overflow-hidden">
@@ -124,9 +136,11 @@ export function DashboardPage() {
                         to={`/drugs?modality=${encodeURIComponent(item.name)}`}
                         className="p-3 rounded bg-lab-canvas border border-hairline-border hover:border-deep-teal flex flex-col gap-1 transition-colors duration-150 ease-out"
                       >
-                        <span className="text-[12px] text-slate-muted truncate">{item.name}</span>
+                        <span className="text-[12px] text-slate-muted leading-snug" title={item.name}>
+                          {MODALITY_LABELS[item.name] ?? item.name}
+                        </span>
                         <span className="text-[16px] font-semibold text-slate-ink font-mono tabular-nums">
-                          {item.value}
+                          {item.value.toLocaleString('en-US')}
                         </span>
                       </Link>
                     ))}
@@ -225,9 +239,11 @@ export function DashboardPage() {
                                 variant={
                                   src.latest_status === 'SUCCESS'
                                     ? 'teal'
-                                    : src.latest_status === 'FAILED'
-                                      ? 'error'
-                                      : 'neutral'
+                                    : src.latest_status === 'RUNNING'
+                                      ? 'info'
+                                      : src.latest_status === 'FAILED'
+                                        ? 'error'
+                                        : 'neutral'
                                 }
                               />
                             </td>

@@ -259,7 +259,12 @@ def sync_openfda(
     raise typer.Exit(asyncio.run(_run_openfda(days, date_from, date_to)))
 
 
-async def _run_pubmed(limit: int) -> int:
+async def _run_pubmed(
+    limit: int | None,
+    retmax: int,
+    only_with_results: bool,
+    batch_size: int,
+) -> int:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     async with _make_client() as client:
         try:
@@ -267,6 +272,9 @@ async def _run_pubmed(limit: int) -> int:
                 SessionFactory,
                 client,
                 limit=limit,
+                retmax_per_trial=retmax,
+                only_with_results=only_with_results,
+                batch_size=batch_size,
                 progress=typer.echo,
             )
         finally:
@@ -276,10 +284,54 @@ async def _run_pubmed(limit: int) -> int:
 
 @sync_app.command("pubmed")
 def sync_pubmed(
-    limit: Annotated[int, typer.Option("--limit", min=1, max=500)] = 50,
+    limit: Annotated[
+        int,
+        typer.Option(
+            "--limit",
+            min=1,
+            help="Max unchecked NCT trials to query (ignored with --all).",
+        ),
+    ] = 50,
+    scan_all: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Scan all matching unchecked NCT trials in batches.",
+        ),
+    ] = False,
+    only_with_results: Annotated[
+        bool,
+        typer.Option(
+            "--only-with-results",
+            help="Only query trials with posted results on ClinicalTrials.gov.",
+        ),
+    ] = False,
+    retmax: Annotated[
+        int,
+        typer.Option(
+            "--retmax",
+            min=1,
+            max=50,
+            help="Max PubMed articles fetched per trial.",
+        ),
+    ] = 5,
+    batch_size: Annotated[
+        int,
+        typer.Option(
+            "--batch-size",
+            min=10,
+            max=500,
+            help="Trials committed per batch for resumable progress.",
+        ),
+    ] = 100,
 ) -> None:
     """Fetch PubMed citations linked to priority oncology trials."""
-    raise typer.Exit(asyncio.run(_run_pubmed(limit)))
+    effective_limit = None if scan_all else limit
+    raise typer.Exit(
+        asyncio.run(
+            _run_pubmed(effective_limit, retmax, only_with_results, batch_size)
+        )
+    )
 
 
 async def _run_sec_edgar(
