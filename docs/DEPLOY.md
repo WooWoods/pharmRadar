@@ -156,17 +156,58 @@ sudo chmod +x /opt/pharm_intelligence/deploy/scripts/backup-sqlite-r2.sh
 
 ---
 
-## 四、前端部署到 Cloudflare Pages
+## 四、前端部署到 Cloudflare Pages（Direct Upload，不依赖 GitHub）
 
-1. 在 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → 连接你的 Git 仓库（选择 `deploy` 分支）。
-2. 构建配置：
-   - **Root directory**：`frontend`
-   - **Build command**：`npm run build`
-   - **Build output directory**：`dist`
-3. 环境变量（Production）：
-   - `VITE_API_BASE_URL` = `https://api.yourdomain.com`（注意不要带结尾 `/`；本地开发留空，参见 [frontend/.env.example](../frontend/.env.example)）
-4. SPA 路由回退已由 [frontend/public/_redirects](../frontend/public/_redirects) 自动处理（构建时会复制到 `dist/_redirects`，确保直接刷新 `/drugs`、`/trials` 等子路由返回 `index.html`）。
-5. 确认后端 `/opt/pharm_intelligence/backend/.env` 中的 `CORS_ORIGINS` 已包含 Cloudflare Pages 分配的域名（以及自定义域名），修改后重启后端：
+> 本方案**不连接 GitHub 仓库**（后续下线或私有化 GitHub 公共仓库均不影响前端运行与发版）：在本地开发机完成 `npm run build` 后，将静态产物 `frontend/dist` 直接上传至 Cloudflare Pages（不在 2C2G VPS 上执行 Node.js 构建）。
+
+### 1. 在本地构建静态产物
+
+1. 在 `frontend/.env.production.local`（已被 `.gitignore` 忽略，不会提交到 Git）中写入生产 API 地址（注意不要带结尾 `/`；本地开发留空，参见 [frontend/.env.example](../frontend/.env.example)）：
+   ```dotenv
+   VITE_API_BASE_URL=https://api.yourdomain.com
+   ```
+2. 在本地 `frontend/` 目录安装依赖并构建：
+
+   **PowerShell（Windows）：**
+   ```powershell
+   cd frontend
+   npm ci
+   npm run build
+   ```
+
+   **Bash（macOS / Linux）：**
+   ```bash
+   cd frontend
+   npm ci
+   VITE_API_BASE_URL=https://api.yourdomain.com npm run build
+   ```
+
+   构建产物输出到 `frontend/dist/`；SPA 路由回退规则由 [frontend/public/_redirects](../frontend/public/_redirects) 自动复制到 `dist/_redirects`，确保直接刷新 `/drugs`、`/trials` 等子路由返回 `index.html`。
+
+### 2. 上传 `dist/` 到 Cloudflare Pages（二选一）
+
+#### 方式 A（推荐）：Wrangler CLI 一键部署
+在本地 `frontend/` 目录执行：
+
+```bash
+# 首次部署：登录 Cloudflare 并创建 Pages 项目（仅需执行一次）
+npx wrangler login
+npx wrangler pages project create pharmradar --production-branch main
+
+# 构建并上传 dist/（后续每次前端发版只需重新 build + 执行这一句）
+npx wrangler pages deploy dist --project-name pharmradar
+wrangler pages deploy dist --project-name pharmradar --branch main
+```
+
+#### 方式 B：Cloudflare Dashboard 网页端直接上传
+1. 打开 Cloudflare Dashboard → **Workers & Pages** → **Create** → **Pages** → 选择 **Upload assets（Direct Upload）**。
+2. 输入项目名（如 `pharmradar`）后，直接将本地 `frontend/dist` 文件夹拖入上传区域完成部署。
+3. 后续更新前端时，在项目详情页点击 **Create new deployment** 重新上传新的 `frontend/dist` 即可。
+
+### 3. 绑定自定义域名并同步后端 CORS
+
+1. 在 Pages 项目的 **Custom domains** 中绑定自定义域名（例如 `yourdomain.com`、`www.yourdomain.com`）。
+2. 确认 VPS 上 `/opt/pharm_intelligence/backend/.env` 中的 `CORS_ORIGINS` 已包含实际前端访问域名（自定义域名及/或 `*.pages.dev` 域名），修改后重启后端：
    ```bash
    sudo systemctl restart pharmradar-backend
    ```
