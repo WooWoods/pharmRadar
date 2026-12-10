@@ -1,3 +1,4 @@
+import { buildApiUrl } from '../../api/client';
 import type { AgentEvent, AgentMessage } from './types';
 
 export const AGENT_RUN_PATH = '/api/v1/agent/run';
@@ -68,7 +69,7 @@ function readFrame(frame: string, onEvent: (event: AgentEvent) => void): boolean
  * `AbortError` when the signal is aborted.
  */
 export async function runAgent({ messages, signal, onEvent }: RunAgentParams): Promise<void> {
-  const response = await fetch(AGENT_RUN_PATH, {
+  const response = await fetch(buildApiUrl(AGENT_RUN_PATH), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages }),

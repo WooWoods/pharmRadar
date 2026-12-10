@@ -1,3 +1,4 @@
+import { buildApiUrl } from '../../api/client';
 import type { RequestMessage } from './requestMessages';
 
 export const CHAT_STREAM_PATH = '/api/v1/chat/stream';
@@ -81,7 +82,7 @@ export async function streamChat({
   signal,
   onDelta,
 }: StreamChatParams): Promise<void> {
-  const response = await fetch(CHAT_STREAM_PATH, {
+  const response = await fetch(buildApiUrl(CHAT_STREAM_PATH), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, temperature }),
