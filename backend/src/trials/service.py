@@ -329,6 +329,7 @@ async def get_trial_detail(
             modality=d.modality,
             intervention_name=td.intervention_name,
             arm_role=td.arm_role,
+            study_role=td.study_role,
         )
         for d, td in drug_rows
     ]

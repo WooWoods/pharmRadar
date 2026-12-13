@@ -18,6 +18,7 @@ from src.intelligence.ai_pharma import classify_ai_pharma_signal
 from src.intelligence.config import IntelligenceSettings, intelligence_settings
 from src.intelligence.constants import DocType, EventSeverity, EventType, EvidenceTier
 from src.intelligence.models import DocEntityLink, EvidenceDoc, RdEvent
+from src.intelligence.translator import translate_new_records_if_enabled
 from src.models import utc_now
 from src.trials.models import ClinicalResult, ClinicalTrial
 
@@ -466,28 +467,34 @@ async def import_manual_article(
         await session.execute(select(RdEvent.id).where(RdEvent.fingerprint == fp))
     ).scalar_one_or_none()
     event_created = False
+    new_event: RdEvent | None = None
     if existing_fp is None:
-        session.add(
-            RdEvent(
-                event_type=event_type,
-                severity=severity,
-                title=clean_title,
-                zh_title=zh_title,
-                zh_summary=zh_summary,
-                event_date=pub_dt.date(),
-                drug_id=linked_drug_ids[0] if linked_drug_ids else None,
-                clinical_trial_id=linked_trial_id,
-                evidence_doc_id=doc.id,
-                evidence_tier=evidence_tier,
-                source_url=doc.url,
-                fingerprint=fp,
-                review_status=ReviewStatus.AUTO,
-                extra_meta=dict(ai_meta) if ai_meta is not None else None,
-            )
+        new_event = RdEvent(
+            event_type=event_type,
+            severity=severity,
+            title=clean_title,
+            zh_title=zh_title,
+            zh_summary=zh_summary,
+            event_date=pub_dt.date(),
+            drug_id=linked_drug_ids[0] if linked_drug_ids else None,
+            clinical_trial_id=linked_trial_id,
+            evidence_doc_id=doc.id,
+            evidence_tier=evidence_tier,
+            source_url=doc.url,
+            fingerprint=fp,
+            review_status=ReviewStatus.AUTO,
+            extra_meta=dict(ai_meta) if ai_meta is not None else None,
         )
+        session.add(new_event)
         event_created = True
 
     await session.commit()
+    await translate_new_records_if_enabled(
+        session,
+        client,
+        doc_id=doc.id,
+        event_id=new_event.id if new_event is not None else None,
+    )
     return ImportArticleResult(
         created=True,
         doc_id=doc.id,

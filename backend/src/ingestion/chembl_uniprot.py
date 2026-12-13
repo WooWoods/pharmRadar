@@ -24,20 +24,66 @@ logger = logging.getLogger(__name__)
 SOURCE_CODE = "chembl"
 CHEMBL_BASE = "https://www.ebi.ac.uk/chembl/api/data"
 UNIPROT_URL = "https://rest.uniprot.org/uniprotkb/{accession}.json"
+OPENTARGETS_GRAPHQL_URL = "https://api.platform.opentargets.org/api/v4/graphql"
+
+_OT_STAGE_MAP: dict[str, str] = {
+    "APPROVAL": "APPROVED",
+    "PHASE_4": "PHASE4",
+    "PHASE_3": "PHASE3",
+    "PHASE_2_3": "PHASE2/PHASE3",
+    "PHASE_2": "PHASE2",
+    "PHASE_1_2": "PHASE1/PHASE2",
+    "PHASE_1": "PHASE1",
+    "EARLY_PHASE_1": "EARLY_PHASE1",
+    "PRECLINICAL": "PRECLINICAL",
+}
+
+_OT_DRUG_SEARCH_QUERY = """
+query DrugSearch($q: String!) {
+  search(queryString: $q, entityNames: ["drug"], page: {index: 0, size: 5}) {
+    hits {
+      id
+      name
+      object {
+        ... on Drug {
+          id
+          name
+          drugType
+          maximumClinicalStage
+          synonyms { label }
+          mechanismsOfAction {
+            rows {
+              mechanismOfAction
+              actionType
+              targets {
+                id
+                approvedSymbol
+                approvedName
+                proteinIds { id source }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
 
 ProgressCallback = Callable[[str], None]
 
 
 @dataclass(slots=True)
 class TargetMatch:
-    """Resolved molecular target info from ChEMBL + UniProt."""
+    """Resolved molecular target info from ChEMBL + UniProt or Open Targets."""
 
-    uniprot_accession: str
+    uniprot_accession: str | None
     hgnc_symbol: str
     name: str | None = None
     gene_family: str | None = None
     action_type: str | None = None
     mechanism_of_action: str | None = None
+    ensembl_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -259,12 +305,164 @@ async def _fetch_drug_enrichment(
         )
 
 
+def _ot_hit_matches_name(drug_obj: dict[str, Any], candidate_name: str) -> bool:
+    """Strictly match an Open Targets Drug hit against a drug name or its synonyms."""
+    cand_lower = candidate_name.strip().lower()
+    cand_norm = drug_service.normalize_alias_key(candidate_name)
+    if not cand_lower:
+        return False
+
+    names_to_check: list[str] = []
+    if drug_obj.get("name"):
+        names_to_check.append(str(drug_obj["name"]))
+    for syn in drug_obj.get("synonyms") or []:
+        if isinstance(syn, dict) and syn.get("label"):
+            names_to_check.append(str(syn["label"]))
+
+    for raw in names_to_check:
+        if raw.strip().lower() == cand_lower:
+            return True
+        if cand_norm and drug_service.normalize_alias_key(raw) == cand_norm:
+            return True
+    return False
+
+
+def _pick_uniprot_accession(protein_ids: list[dict[str, Any]] | None) -> str | None:
+    if not protein_ids:
+        return None
+    for item in protein_ids:
+        if isinstance(item, dict) and item.get("source") == "uniprot_swissprot" and item.get("id"):
+            return str(item["id"])
+    for item in protein_ids:
+        if isinstance(item, dict) and item.get("source") == "uniprot_trembl" and item.get("id"):
+            return str(item["id"])
+    return None
+
+
+async def _post_ot_graphql(
+    client: httpx.AsyncClient,
+    query_str: str,
+    semaphore: asyncio.Semaphore,
+    *,
+    backoff_base: float,
+) -> dict[str, Any]:
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        async with semaphore:
+            try:
+                resp = await client.post(
+                    OPENTARGETS_GRAPHQL_URL,
+                    json={"query": _OT_DRUG_SEARCH_QUERY, "variables": {"q": query_str}},
+                    timeout=15.0,
+                )
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    raise httpx.HTTPStatusError(
+                        f"HTTP {resp.status_code}",
+                        request=resp.request,
+                        response=resp,
+                    )
+                resp.raise_for_status()
+                return resp.json()
+            except Exception as exc:
+                last_exc = exc
+        await asyncio.sleep(backoff_base * (2**attempt) * 0.5)
+    assert last_exc is not None
+    raise last_exc
+
+
+async def enrich_one_drug_via_opentargets(
+    client: httpx.AsyncClient,
+    drug_id: int,
+    names: list[str],
+    semaphore: asyncio.Semaphore,
+    *,
+    backoff_base: float = 1.0,
+) -> DrugEnrichmentPayload:
+    """Resolve one drug and its targets via Open Targets Platform GraphQL API."""
+    try:
+        matched_obj: dict[str, Any] | None = None
+        for name in names:
+            if not name.strip():
+                continue
+            payload = await _post_ot_graphql(
+                client,
+                name.strip(),
+                semaphore,
+                backoff_base=backoff_base,
+            )
+            hits = (payload.get("data") or {}).get("search", {}).get("hits") or []
+            for hit in hits:
+                obj = hit.get("object") or {}
+                if obj and _ot_hit_matches_name(obj, name):
+                    matched_obj = obj
+                    break
+            if matched_obj is not None:
+                break
+
+        if matched_obj is None:
+            return DrugEnrichmentPayload(drug_id=drug_id, found=False)
+
+        pref_name = matched_obj.get("name")
+        synonyms = [
+            str(s["label"]).strip()
+            for s in (matched_obj.get("synonyms") or [])
+            if isinstance(s, dict) and s.get("label")
+        ][:15]
+        stage_raw = str(matched_obj.get("maximumClinicalStage") or "").upper()
+        max_phase = _OT_STAGE_MAP.get(stage_raw)
+
+        targets: list[TargetMatch] = []
+        seen_symbols: set[str] = set()
+        moa_rows = (matched_obj.get("mechanismsOfAction") or {}).get("rows") or []
+        for row in moa_rows:
+            if not isinstance(row, dict):
+                continue
+            moa_desc = row.get("mechanismOfAction")
+            action_type = row.get("actionType")
+            for tgt in row.get("targets") or []:
+                if not isinstance(tgt, dict):
+                    continue
+                symbol = (tgt.get("approvedSymbol") or "").strip()
+                if not symbol or symbol in seen_symbols:
+                    continue
+                seen_symbols.add(symbol)
+                targets.append(
+                    TargetMatch(
+                        uniprot_accession=_pick_uniprot_accession(tgt.get("proteinIds")),
+                        hgnc_symbol=symbol,
+                        name=tgt.get("approvedName"),
+                        action_type=action_type,
+                        mechanism_of_action=moa_desc,
+                        ensembl_id=tgt.get("id"),
+                    )
+                )
+
+        return DrugEnrichmentPayload(
+            drug_id=drug_id,
+            found=True,
+            chembl_id=matched_obj.get("id"),
+            pref_name=pref_name,
+            molecule_type=matched_obj.get("drugType"),
+            max_phase=max_phase,
+            synonyms=synonyms,
+            targets=targets,
+        )
+    except Exception as exc:
+        logger.warning("Open Targets drug enrichment failed for drug_id=%s: %s", drug_id, exc)
+        return DrugEnrichmentPayload(
+            drug_id=drug_id,
+            found=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+
 async def run_chembl_uniprot_enrichment(
     session_factory: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
     *,
     limit: int = 50,
     force: bool = False,
+    provider: str = "chembl",
     backoff_base: float = 1.0,
     progress: ProgressCallback | None = None,
 ) -> EnrichmentSummary:
@@ -340,22 +538,28 @@ async def run_chembl_uniprot_enrichment(
         emit("No unenriched drugs remaining.")
         return EnrichmentSummary(status=SyncStatus.SUCCESS, run_id=run_id)
 
-    emit(f"Enriching {len(candidates)} drugs via ChEMBL & UniProt...")
+    emit(f"Enriching {len(candidates)} drugs via {provider}...")
     tasks: list[asyncio.Task[DrugEnrichmentPayload]] = []
     async with asyncio.TaskGroup() as tg:
         for drug in candidates:
-            tasks.append(
-                tg.create_task(
-                    _fetch_drug_enrichment(
-                        client,
-                        drug.id,
-                        aliases_by_drug[drug.id][:4],
-                        semaphore,
-                        uniprot_cache,
-                        backoff_base=backoff_base,
-                    )
+            if provider == "opentargets":
+                coro = enrich_one_drug_via_opentargets(
+                    client,
+                    drug.id,
+                    aliases_by_drug[drug.id][:4],
+                    semaphore,
+                    backoff_base=backoff_base,
                 )
-            )
+            else:
+                coro = _fetch_drug_enrichment(
+                    client,
+                    drug.id,
+                    aliases_by_drug[drug.id][:4],
+                    semaphore,
+                    uniprot_cache,
+                    backoff_base=backoff_base,
+                )
+            tasks.append(tg.create_task(coro))
     results = [task.result() for task in tasks]
 
     found_cnt = 0
@@ -435,20 +639,30 @@ async def run_chembl_uniprot_enrichment(
                 existing_alias_keys.add(norm_key)
 
             for tmatch in payload.targets:
-                target = existing_targets_by_acc.get(
-                    tmatch.uniprot_accession
+                target = (
+                    existing_targets_by_acc.get(tmatch.uniprot_accession)
+                    if tmatch.uniprot_accession
+                    else None
                 ) or existing_targets_by_symbol.get(tmatch.hgnc_symbol)
                 if target is None:
                     target = Target(
                         hgnc_symbol=tmatch.hgnc_symbol,
                         name=tmatch.name,
                         uniprot_accession=tmatch.uniprot_accession,
+                        ensembl_id=tmatch.ensembl_id,
                         gene_family=tmatch.gene_family,
                     )
                     session.add(target)
                     await session.flush()
                     existing_targets_by_symbol[target.hgnc_symbol] = target
-                    existing_targets_by_acc[tmatch.uniprot_accession] = target
+                    if tmatch.uniprot_accession:
+                        existing_targets_by_acc[tmatch.uniprot_accession] = target
+                else:
+                    if not target.ensembl_id and tmatch.ensembl_id:
+                        target.ensembl_id = tmatch.ensembl_id
+                    if not target.uniprot_accession and tmatch.uniprot_accession:
+                        target.uniprot_accession = tmatch.uniprot_accession
+                        existing_targets_by_acc[tmatch.uniprot_accession] = target
 
                 dt_key = (drug.id, target.id)
                 if dt_key not in existing_drug_targets:

@@ -15,6 +15,7 @@ from src.drugs import service as drug_service
 from src.drugs.constants import ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.exceptions import BadRequestException
+from src.i18n import DEFAULT_LOCALE, LocaleDep, parse_locale
 from src.ingestion import importer as ingestion_importer
 from src.ingestion.config import ingestion_settings
 from src.intelligence import reporter as intelligence_reporter
@@ -135,6 +136,8 @@ async def drugs_page(
     modality: Annotated[str | None, Query(max_length=64)] = None,
     phase: Annotated[str | None, Query(max_length=64)] = None,
     target: Annotated[str | None, Query(max_length=64)] = None,
+    scope: Annotated[str | None, Query(max_length=32)] = None,
+    sort_by: Annotated[str, Query(max_length=32)] = "activity",
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HTMLResponse:
@@ -145,6 +148,8 @@ async def drugs_page(
         modality=modality or None,
         phase=phase or None,
         target_symbol=target or None,
+        scope=scope or None,
+        sort_by=sort_by or "activity",
         limit=limit,
         offset=offset,
     )
@@ -403,17 +408,20 @@ async def import_rss_action(
 async def download_weekly_report(
     db: DbDep,
     days: Annotated[int, Query(ge=1, le=365)] = 7,
+    locale: LocaleDep | str = DEFAULT_LOCALE,
 ) -> Response:
-    """Download an automated Chinese Markdown weekly oncology intelligence report."""
+    """Download an automated bilingual Markdown weekly oncology intelligence report."""
+    resolved_locale = parse_locale(lang=str(locale))
     report_dt = utc_now().date()
     md_text, _counts = await intelligence_reporter.generate_weekly_report(
         db,
         days=days,
         report_date=report_dt,
+        locale=resolved_locale,
     )
     return _file_response(
         md_text.encode("utf-8"),
-        filename=f"oncology_weekly_{report_dt.isoformat()}.md",
+        filename=f"oncology_weekly_{resolved_locale}_{report_dt.isoformat()}.md",
         media_type="text/markdown; charset=utf-8",
     )
 
@@ -427,6 +435,8 @@ async def export_drugs(
     phase: Annotated[str | None, Query(max_length=64)] = None,
     target: Annotated[str | None, Query(max_length=64)] = None,
     ai_pharma_only: Annotated[str | None, Query()] = None,
+    scope: Annotated[str | None, Query(max_length=32)] = None,
+    sort_by: Annotated[str, Query(max_length=32)] = "activity",
 ) -> Response:
     """Export filtered drugs list as CSV or Excel (.xlsx)."""
     _total, items = await portal_service.search_drugs_portal(
@@ -436,6 +446,8 @@ async def export_drugs(
         phase=phase or None,
         target_symbol=target or None,
         ai_pharma_only=bool(_parse_optional_bool(ai_pharma_only)),
+        scope=scope or None,
+        sort_by=sort_by or "activity",
         limit=EXPORT_ROW_LIMIT,
         offset=0,
     )
@@ -443,10 +455,12 @@ async def export_drugs(
         "ID",
         "标准名称",
         "通用名(INN)",
+        "药物角色",
         "模态",
         "最高阶段",
         "靶点",
         "ChEMBL ID",
+        "主研试验数",
         "试验数",
         "复核状态",
     ]
@@ -455,10 +469,12 @@ async def export_drugs(
             row["drug"].id,
             row["drug"].canonical_name,
             row["drug"].inn_name,
+            row["drug"].drug_role,
             row["drug"].modality,
             row["drug"].highest_phase,
             ", ".join(row["targets"]),
             row["drug"].chembl_id,
+            row["primary_trial_count"],
             row["trial_count"],
             row["drug"].review_status,
         ]

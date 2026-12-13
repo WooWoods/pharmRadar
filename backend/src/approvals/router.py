@@ -8,6 +8,7 @@ from src.approvals.models import RegulatoryApproval
 from src.approvals.schemas import ApprovalListResponse, ApprovalSummary
 from src.database import DbDep
 from src.i18n import LocaleDep, pick_localized_text
+from src.intelligence.translator import lazy_translation_queue
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
 
@@ -45,6 +46,13 @@ async def list_approvals_endpoint(
             )
         ).scalars()
     )
+    for item in items:
+        if (
+            locale == "zh"
+            and item.indication_summary
+            and not (item.zh_indication_summary or "").strip()
+        ):
+            lazy_translation_queue.enqueue("regulatory_approval", item.id, "zh")
     return ApprovalListResponse(
         total=total,
         items=[

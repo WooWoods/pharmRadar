@@ -3,6 +3,7 @@ from typing import Any
 
 from pydantic import Field
 
+from src.drugs.constants import DrugRole
 from src.models import CustomModel
 
 
@@ -82,10 +83,15 @@ class DrugSummary(CustomModel):
     fda_unii: str | None = None
     pubchem_cid: str | None = None
     review_status: str
+    drug_role: str = DrugRole.INNOVATIVE
     is_ai_pharma: bool = False
     ai_tags: list[str] = Field(default_factory=list)
     updated_at: datetime
     trial_count: int = 0
+    primary_trial_count: int = 0
+    recent_trial_count: int = 0
+    recent_event_count: int = 0
+    latest_activity_date: date | None = None
     targets: list[str] = Field(default_factory=list)
 
 

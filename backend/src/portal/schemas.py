@@ -141,6 +141,22 @@ class DrugReviewUpdateRequest(CustomModel):
     review_status: Literal["VERIFIED", "REJECTED"]
 
 
+class DrugTranslationUpdateRequest(CustomModel):
+    """Payload for admin manual translation lock on a drug entity."""
+
+    zh_name: str | None = Field(default=None, max_length=255)
+    zh_description: str | None = Field(default=None, max_length=4000)
+
+
+class RdEventTranslationUpdateRequest(CustomModel):
+    """Payload for admin manual translation lock on an R&D radar event."""
+
+    zh_title: str | None = Field(default=None, max_length=500)
+    zh_summary: str | None = Field(default=None, max_length=4000)
+    en_title: str | None = Field(default=None, max_length=500)
+    en_summary: str | None = Field(default=None, max_length=4000)
+
+
 class ManualArticleImportRequest(CustomModel):
     """Payload for manually importing a WeChat/CDE/conference article."""
 

@@ -1,11 +1,16 @@
 import { ExternalLink, FileDown } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { useApprovals } from '../hooks/usePharmQueries';
+import { formatDate, formatNumber } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 
 export function ApprovalsReportsPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [activeTab, setActiveTab] = useState<'approvals' | 'reports' | 'watchlist'>('approvals');
   const [agency, setAgency] = useState<string>('');
   const [reportDays, setReportDays] = useState<number>(7);
@@ -17,25 +22,65 @@ export function ApprovalsReportsPage() {
   });
 
   const watchlist = [
-    { name: '礼来 (Eli Lilly)', market: 'US', code: 'NYSE: LLY', channel: 'SEC 8-K/10-K + 官方 IR RSS', status: '2026 Q3 已对账一致', date: '2026-12-04' },
-    { name: '默沙东 (Merck & Co.)', market: 'US', code: 'NYSE: MRK', channel: 'SEC 8-K/10-K + 官方 IR RSS', status: '发现 1 项静默移除', date: '2026-12-04' },
-    { name: '第一三共 (Daiichi Sankyo)', market: 'EUJP', code: 'TYO: 4568', channel: '全球新闻稿 RSS + 季报快照', status: '2026 Q3 已对账一致', date: '2026-12-03' },
-    { name: '科伦博泰 (Kelun-Biotech)', market: 'HKCN', code: 'HKEX: 06990.HK', channel: '港交所披露易 18A + 官网新闻', status: '2026 H1 已对账一致', date: '2026-12-04' },
-    { name: '康方生物 (Akeso)', market: 'HKCN', code: 'HKEX: 09926.HK', channel: '港交所披露易 18A + 官网新闻', status: '2026 H1 已对账一致', date: '2026-12-04' },
+    {
+      name: locale === 'zh' ? '礼来 (Eli Lilly)' : 'Eli Lilly',
+      market: 'US',
+      code: 'NYSE: LLY',
+      channel: locale === 'zh' ? 'SEC 8-K/10-K + 官方 IR RSS' : 'SEC 8-K/10-K + Official IR RSS',
+      status: locale === 'zh' ? '2026 Q3 已对账一致' : '2026 Q3 Reconciled',
+      isAlert: false,
+      date: '2026-12-04',
+    },
+    {
+      name: locale === 'zh' ? '默沙东 (Merck & Co.)' : 'Merck & Co.',
+      market: 'US',
+      code: 'NYSE: MRK',
+      channel: locale === 'zh' ? 'SEC 8-K/10-K + 官方 IR RSS' : 'SEC 8-K/10-K + Official IR RSS',
+      status: locale === 'zh' ? '发现 1 项静默移除' : '1 Silent Removal Detected',
+      isAlert: true,
+      date: '2026-12-04',
+    },
+    {
+      name: locale === 'zh' ? '第一三共 (Daiichi Sankyo)' : 'Daiichi Sankyo',
+      market: 'EUJP',
+      code: 'TYO: 4568',
+      channel: locale === 'zh' ? '全球新闻稿 RSS + 季报快照' : 'Global PR RSS + Quarterly Snapshot',
+      status: locale === 'zh' ? '2026 Q3 已对账一致' : '2026 Q3 Reconciled',
+      isAlert: false,
+      date: '2026-12-03',
+    },
+    {
+      name: locale === 'zh' ? '科伦博泰 (Kelun-Biotech)' : 'Kelun-Biotech',
+      market: 'HKCN',
+      code: 'HKEX: 06990.HK',
+      channel: locale === 'zh' ? '港交所披露易 18A + 官网新闻' : 'HKEX 18A Filings + Official News',
+      status: locale === 'zh' ? '2026 H1 已对账一致' : '2026 H1 Reconciled',
+      isAlert: false,
+      date: '2026-12-04',
+    },
+    {
+      name: locale === 'zh' ? '康方生物 (Akeso)' : 'Akeso',
+      market: 'HKCN',
+      code: 'HKEX: 09926.HK',
+      channel: locale === 'zh' ? '港交所披露易 18A + 官网新闻' : 'HKEX 18A Filings + Official News',
+      status: locale === 'zh' ? '2026 H1 已对账一致' : '2026 H1 Reconciled',
+      isAlert: false,
+      date: '2026-12-04',
+    },
   ].filter((row) => marketFilter === 'ALL' || row.market === marketFilter);
 
   return (
     <WorkbenchLayout
-      title="监管获批、情报周报与药企监控"
-      subtitle="FDA / EMA / NMPA / PMDA 肿瘤获批记录、自动化周报与药企披露监控"
+      title={t('approvals.title')}
+      subtitle={t('approvals.subtitle')}
       actions={
         <a
-          href={`/api/v1/reports/weekly.md?days=${reportDays}`}
+          href={`/api/v1/reports/weekly.md?days=${reportDays}&lang=${locale}`}
           download
           className="inline-flex items-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-1.5 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
         >
           <FileDown className="w-4 h-4" strokeWidth={1.5} />
-          <span>下载本周周报 (.md)</span>
+          <span>{t('approvals.downloadWeekly')}</span>
         </a>
       }
     >
@@ -43,9 +88,9 @@ export function ApprovalsReportsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center rounded-md border border-hairline-border bg-panel-white p-1 gap-1" role="tablist">
             {[
-              { id: 'approvals' as const, label: '全球监管获批库' },
-              { id: 'reports' as const, label: '自动化情报周报' },
-              { id: 'watchlist' as const, label: '头部药企监控清单' },
+              { id: 'approvals' as const, label: t('approvals.tabs.approvals') },
+              { id: 'reports' as const, label: t('approvals.tabs.reports') },
+              { id: 'watchlist' as const, label: t('approvals.tabs.watchlist') },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -67,16 +112,16 @@ export function ApprovalsReportsPage() {
         {activeTab === 'approvals' ? (
           <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center rounded border border-hairline-border bg-panel-white p-0.5" role="group" aria-label="监管机构筛选">
+              <div className="inline-flex items-center rounded border border-hairline-border bg-panel-white p-0.5" role="group" aria-label={t('approvals.agencyAria')}>
                 {[
-                  { value: '', label: '全部机构' },
+                  { value: '', label: t('approvals.allAgencies') },
                   { value: 'FDA', label: 'FDA' },
                   { value: 'EMA', label: 'EMA' },
                   { value: 'NMPA', label: 'NMPA' },
                   { value: 'PMDA', label: 'PMDA' },
                 ].map((opt) => (
                   <button
-                    key={opt.label}
+                    key={opt.value || 'all'}
                     type="button"
                     onClick={() => setAgency(opt.value)}
                     className={`px-2.5 py-1 rounded-sm text-[12px] font-medium ${
@@ -90,7 +135,7 @@ export function ApprovalsReportsPage() {
                 ))}
               </div>
               <span className="text-[12px] text-slate-muted tabular-nums">
-                共 {approvalsQuery.data?.total ?? 0} 条监管记录
+                {t('approvals.totalRecords', { total: formatNumber(approvalsQuery.data?.total ?? 0, locale) })}
               </span>
             </div>
 
@@ -99,25 +144,29 @@ export function ApprovalsReportsPage() {
             ) : approvalsQuery.isError ? (
               <ErrorState message={approvalsQuery.error.message} onRetry={() => void approvalsQuery.refetch()} />
             ) : !approvalsQuery.data || approvalsQuery.data.items.length === 0 ? (
-              <EmptyState title="暂无监管获批记录" description="同步 openFDA 或 EMA 数据源后将自动汇入抗癌药获批记录。" />
+              <EmptyState title={t('approvals.emptyTitle')} description={t('approvals.emptyDesc')} />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-lab-canvas border-b border-hairline-border">
                     <tr>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">批准日期</th>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">机构</th>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">商品名 / 通用名</th>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">适应症与审评类型</th>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">申请号</th>
-                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">官方文件</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('approvals.columns.date')}</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('approvals.columns.agency')}</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('approvals.columns.drugName')}</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('approvals.columns.indication')}</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('approvals.columns.appNumber')}</th>
+                      <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">{t('approvals.columns.doc')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline-border">
-                    {approvalsQuery.data.items.map((app) => (
+                    {approvalsQuery.data.items.map((app) => {
+                      const summaryText =
+                        app.display_indication_summary ||
+                        (locale === 'zh' ? app.zh_indication_summary || app.indication_summary : app.indication_summary);
+                      return (
                       <tr key={app.id} className="hover:bg-lab-canvas">
                         <td className="px-4 py-2.5 font-mono text-[13px] text-slate-muted tabular-nums whitespace-nowrap">
-                          {app.approval_date ?? '—'}
+                          {formatDate(app.approval_date, locale)}
                         </td>
                         <td className="px-4 py-2.5 text-[13px] font-semibold text-deep-teal whitespace-nowrap">
                           {app.agency}
@@ -125,15 +174,15 @@ export function ApprovalsReportsPage() {
                         <td className="px-4 py-2.5 whitespace-nowrap">
                           {app.drug_id ? (
                             <Link to={`/drugs/${app.drug_id}`} className="text-[13px] font-medium text-deep-teal hover:underline">
-                              {app.brand_name || app.generic_name || `药物 #${app.drug_id}`}
+                              {app.brand_name || app.generic_name || t('approvals.drugFallback', { id: app.drug_id })}
                             </Link>
                           ) : (
                             <span className="text-[13px] text-slate-ink">{app.brand_name || app.generic_name || '—'}</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-[13px] text-slate-ink">
-                          {app.approval_type ? `${app.approval_type}：` : ''}
-                          {app.indication_summary ?? '—'}
+                          {app.approval_type ? `${app.approval_type}: ` : ''}
+                          {summaryText ?? '—'}
                         </td>
                         <td className="px-4 py-2.5 font-mono text-[13px] text-slate-muted whitespace-nowrap">
                           {app.application_number}
@@ -141,7 +190,7 @@ export function ApprovalsReportsPage() {
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
                           {app.source_url ? (
                             <a href={app.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[13px] text-deep-teal hover:underline">
-                              <span>原文</span>
+                              <span>{t('common.view')}</span>
                               <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                             </a>
                           ) : (
@@ -149,7 +198,8 @@ export function ApprovalsReportsPage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -161,7 +211,7 @@ export function ApprovalsReportsPage() {
         {activeTab === 'reports' ? (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-4 bg-panel-white border border-hairline-border rounded-lg p-5 flex flex-col gap-4">
-              <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">周报统计周期</h2>
+              <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('approvals.reports.periodTitle')}</h2>
               <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5 self-start" role="group">
                 {[7, 14, 30].map((d) => (
                   <button
@@ -172,24 +222,24 @@ export function ApprovalsReportsPage() {
                       reportDays === d ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
                     }`}
                   >
-                    近 {d} 天
+                    {t('approvals.reports.lastDays', { days: d })}
                   </button>
                 ))}
               </div>
               <p className="text-[13px] text-slate-muted">
-                点击右上角「下载本周周报 (.md)」将直接请求 `/api/v1/reports/weekly.md?days={reportDays}` 实时导出 Markdown 报告。
+                {t('approvals.reports.hint', { days: reportDays, lang: locale })}
               </p>
             </div>
 
             <div className="lg:col-span-8 bg-panel-white border border-hairline-border rounded-lg p-5 flex flex-col gap-3">
               <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">
-                全球抗癌药研发情报周报模板预览（近 {reportDays} 天）
+                {t('approvals.reports.previewTitle', { days: reportDays })}
               </h2>
               <div className="p-4 rounded bg-lab-canvas border border-hairline-border text-[13px] text-slate-ink flex flex-col gap-2">
-                <p className="font-semibold">一、监管获批与突破性推进（L1 / L2）</p>
-                <p className="text-slate-muted">自动按重要度排序展示期内 FDA/EMA 抗癌药批准、适应症扩展与 III 期试验推进。</p>
-                <p className="font-semibold mt-2">二、临床风险、暂停与终止预警</p>
-                <p className="text-slate-muted">自动聚合同期试验暂停（Suspended）、终止（Terminated）及企业季度管线对账静默移除信号。</p>
+                <p className="font-semibold">{t('approvals.reports.sec1Title')}</p>
+                <p className="text-slate-muted">{t('approvals.reports.sec1Desc')}</p>
+                <p className="font-semibold mt-2">{t('approvals.reports.sec2Title')}</p>
+                <p className="text-slate-muted">{t('approvals.reports.sec2Desc')}</p>
               </div>
             </div>
           </section>
@@ -199,19 +249,19 @@ export function ApprovalsReportsPage() {
         {activeTab === 'watchlist' ? (
           <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">头部药企一手披露监控清单</h2>
+              <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('approvals.watchlist.title')}</h2>
               <select
                 id="watchlist-market-filter"
                 name="market_filter"
-                aria-label="药企市场筛选"
+                aria-label={t('approvals.watchlist.marketAria')}
                 value={marketFilter}
                 onChange={(e) => setMarketFilter(e.target.value)}
                 className="rounded border border-hairline-border bg-panel-white py-1 pl-2.5 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
               >
-                <option value="ALL">全部市场</option>
-                <option value="US">美股 (SEC EDGAR)</option>
-                <option value="EUJP">欧日头部药企</option>
-                <option value="HKCN">港股 18A / A 股</option>
+                <option value="ALL">{t('approvals.watchlist.allMarkets')}</option>
+                <option value="US">{t('approvals.watchlist.usMarket')}</option>
+                <option value="EUJP">{t('approvals.watchlist.eujpMarket')}</option>
+                <option value="HKCN">{t('approvals.watchlist.hkcnMarket')}</option>
               </select>
             </div>
 
@@ -219,27 +269,27 @@ export function ApprovalsReportsPage() {
               <table className="w-full text-left border-collapse">
                 <thead className="bg-lab-canvas border-b border-hairline-border">
                   <tr>
-                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">药企名称</th>
-                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">代码</th>
-                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">接入披露渠道</th>
-                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">季度对账状态</th>
-                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right">最近同步</th>
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">{t('approvals.watchlist.columns.company')}</th>
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">{t('approvals.watchlist.columns.code')}</th>
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">{t('approvals.watchlist.columns.channel')}</th>
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted">{t('approvals.watchlist.columns.status')}</th>
+                    <th scope="col" className="px-4 py-2.5 text-[12px] font-medium text-slate-muted text-right">{t('approvals.watchlist.columns.lastSync')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline-border">
                   {watchlist.map((row) => (
-                    <tr key={row.name} className="hover:bg-lab-canvas">
+                    <tr key={row.code} className="hover:bg-lab-canvas">
                       <td className="px-4 py-2.5 text-[13px] font-medium text-slate-ink">{row.name}</td>
                       <td className="px-4 py-2.5 font-mono text-[13px] text-slate-muted">{row.code}</td>
                       <td className="px-4 py-2.5 text-[13px] text-slate-ink">{row.channel}</td>
                       <td className="px-4 py-2.5">
                         <StatusBadge
                           label={row.status}
-                          variant={row.status.includes('静默') ? 'warning' : 'teal'}
+                          variant={row.isAlert ? 'warning' : 'teal'}
                         />
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono text-[13px] text-slate-muted tabular-nums">
-                        {row.date}
+                        {formatDate(row.date, locale)}
                       </td>
                     </tr>
                   ))}

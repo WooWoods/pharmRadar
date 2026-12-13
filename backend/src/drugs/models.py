@@ -16,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
-from src.drugs.constants import DrugModality, ReviewStatus
+from src.drugs.constants import DrugModality, DrugRole, ReviewStatus
 from src.models import TimestampMixin, utc_now
 
 
@@ -43,6 +43,13 @@ class Drug(TimestampMixin, Base):
     review_status: Mapped[str] = mapped_column(
         String(32),
         default=ReviewStatus.AUTO,
+        nullable=False,
+    )
+    drug_role: Mapped[str] = mapped_column(
+        String(32),
+        default=DrugRole.INNOVATIVE,
+        server_default=DrugRole.INNOVATIVE,
+        index=True,
         nullable=False,
     )
     extra_meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
@@ -171,6 +178,7 @@ class Organization(TimestampMixin, Base):
     ror_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     sec_cik: Mapped[str | None] = mapped_column(String(32), nullable=True)
     hkex_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    extra_meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     drug_links: Mapped[list["DrugOrganization"]] = relationship(
         back_populates="organization",

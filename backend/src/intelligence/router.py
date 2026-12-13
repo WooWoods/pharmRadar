@@ -16,6 +16,7 @@ from src.intelligence.schemas import (
     RdEventListResponse,
     RdEventSummary,
 )
+from src.intelligence.translator import lazy_translation_queue
 from src.portal import service as portal_service
 
 router = APIRouter(prefix="/api/v1/intelligence", tags=["intelligence"])
@@ -58,6 +59,10 @@ async def list_events_endpoint(
     ai_event_ids = await portal_service.get_ai_pharma_event_ids(db, items)
     summaries: list[RdEventSummary] = []
     for item in items:
+        if locale == "en" and not (item.en_title or "").strip():
+            lazy_translation_queue.enqueue("rd_event", item.id, "en")
+        elif locale == "zh" and not (item.zh_title or "").strip():
+            lazy_translation_queue.enqueue("rd_event", item.id, "zh")
         summary = RdEventSummary.model_validate(item)
         updates: dict[str, object] = {
             "display_title": pick_required_text(

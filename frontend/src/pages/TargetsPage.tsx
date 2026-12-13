@@ -1,19 +1,16 @@
 import { ExternalLink, Search, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import type { BadgeVariant } from '../components/ui/statusVariants';
 import { useTargets } from '../hooks/usePharmQueries';
+import { formatNumber, getModalityLabel, getPhaseLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 import type { TargetSummary } from '../types/api';
 
-const TRACTABILITY_FILTERS = [
-  { id: 'ALL', label: '全部模态' },
-  { id: 'SM', label: 'SM 小分子' },
-  { id: 'AB', label: 'AB 抗体' },
-  { id: 'PR', label: 'PR PROTAC' },
-  { id: 'OC', label: 'OC 其他临床' },
-] as const;
+const TRACTABILITY_IDS = ['ALL', 'SM', 'AB', 'PR', 'OC'] as const;
 
 function getTractabilityBadge(code: string, tier: string | null | undefined) {
   if (!tier) return null;
@@ -37,6 +34,8 @@ function formatScore(score: number | null | undefined): string {
 }
 
 export function TargetsPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [searchText, setSearchText] = useState('');
   const [tractability, setTractability] = useState<string>('ALL');
   const [enrichedOnly, setEnrichedOnly] = useState(false);
@@ -55,13 +54,13 @@ export function TargetsPage() {
 
   return (
     <WorkbenchLayout
-      title="靶点成药性与证据工作台"
-      subtitle="整合 Open Targets 肿瘤生物学证据、可成药性、安全风险与 TTD 研发阶段"
+      title={t('targets.title')}
+      subtitle={t('targets.subtitle')}
       actions={
         <div className="hidden xl:flex items-center gap-2 text-[12px] text-slate-muted font-mono">
-          <span>累计靶点：</span>
+          <span>{t('targets.totalTargets')}</span>
           <span className="px-2 py-0.5 rounded bg-lab-canvas border border-hairline-border text-slate-ink">
-            {data?.total ?? '—'}
+            {data?.total !== undefined ? formatNumber(data.total, locale) : '—'}
           </span>
         </div>
       }
@@ -80,8 +79,8 @@ export function TargetsPage() {
               type="text"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="检索靶点 Symbol / UniProt / Ensembl..."
-              aria-label="检索靶点"
+              placeholder={t('targets.searchPlaceholder')}
+              aria-label={t('targets.searchAria')}
               className="w-64 pl-8 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:outline-none focus:ring-2 focus:ring-deep-teal"
             />
           </div>
@@ -89,20 +88,20 @@ export function TargetsPage() {
           <div
             className="inline-flex flex-wrap items-center rounded border border-hairline-border bg-lab-canvas p-0.5 gap-0.5"
             role="group"
-            aria-label="可成药性模态筛选"
+            aria-label={t('targets.tractabilityAria')}
           >
-            {TRACTABILITY_FILTERS.map((item) => (
+            {TRACTABILITY_IDS.map((id) => (
               <button
-                key={item.id}
+                key={id}
                 type="button"
-                onClick={() => setTractability(item.id)}
+                onClick={() => setTractability(id)}
                 className={`px-2.5 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
-                  tractability === item.id
+                  tractability === id
                     ? 'bg-deep-teal text-on-deep-teal'
                     : 'text-slate-muted hover:text-slate-ink'
                 }`}
               >
-                {item.label}
+                {t(`targets.filters.${id}`)}
               </button>
             ))}
           </div>
@@ -116,12 +115,12 @@ export function TargetsPage() {
               onChange={(e) => setEnrichedOnly(e.target.checked)}
               className="rounded border-hairline-border text-deep-teal focus:ring-deep-teal"
             />
-            <span>仅看已富集</span>
+            <span>{t('targets.enrichedOnly')}</span>
           </label>
         </div>
 
         <span className="text-[12px] text-slate-muted">
-          点击靶点行查看 Open Targets 疾病证据、安全警示与 TTD 研发阶段
+          {t('targets.hint')}
         </span>
       </div>
 
@@ -130,9 +129,12 @@ export function TargetsPage() {
         <main className="flex-1 min-w-0 p-4 lg:p-6">
           <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-slate-ink">分子靶点竞争与成药性列表</h2>
+              <h2 className="text-[14px] font-semibold text-slate-ink">{t('targets.listTitle')}</h2>
               <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                展示 {items.length} / {data?.total ?? 0} 个靶点
+                {t('targets.shownCount', {
+                  shown: formatNumber(items.length, locale),
+                  total: formatNumber(data?.total ?? 0, locale),
+                })}
               </span>
             </div>
 
@@ -140,13 +142,13 @@ export function TargetsPage() {
               <TableSkeleton rows={6} cols={6} />
             ) : isError ? (
               <ErrorState
-                message={error instanceof Error ? error.message : '靶点数据加载失败'}
+                message={error instanceof Error ? error.message : t('targets.loadError')}
                 onRetry={() => void refetch()}
               />
             ) : items.length === 0 ? (
               <EmptyState
-                title="暂无匹配靶点"
-                description="请尝试放宽筛选条件，或运行 CLI 命令 `sync opentargets` / `sync ttd` 补齐靶点上下文。"
+                title={t('targets.emptyTitle')}
+                description={t('targets.emptyDesc')}
               />
             ) : (
               <div className="overflow-x-auto">
@@ -154,22 +156,22 @@ export function TargetsPage() {
                   <thead className="bg-lab-canvas border-b border-hairline-border">
                     <tr>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">
-                        靶点 / ID
+                        {t('targets.columns.target')}
                       </th>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap text-right">
-                        管线
+                        {t('targets.columns.pipelines')}
                       </th>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">
-                        OT 肿瘤最高分
+                        {t('targets.columns.otScore')}
                       </th>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">
-                        可成药性
+                        {t('targets.columns.tractability')}
                       </th>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">
-                        TTD 阶段
+                        {t('targets.columns.ttdStage')}
                       </th>
                       <th scope="col" className="px-2.5 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap text-right">
-                        风险
+                        {t('targets.columns.risk')}
                       </th>
                     </tr>
                   </thead>
@@ -200,7 +202,7 @@ export function TargetsPage() {
                           <td className="px-2.5 py-2.5">
                             <div className="text-[13px] font-semibold text-slate-ink">{tgt.hgnc_symbol}</div>
                             <div className="text-[12px] text-slate-muted truncate max-w-[160px]">
-                              {tgt.name ?? '未命名靶点'}
+                              {tgt.name ?? t('targets.unnamed')}
                             </div>
                             <div className="font-mono text-[11px] text-slate-muted">
                               {tgt.uniprot_accession ?? '—'}
@@ -208,7 +210,7 @@ export function TargetsPage() {
                             </div>
                           </td>
                           <td className="px-2.5 py-2.5 text-right font-mono text-[13px] font-semibold text-slate-ink tabular-nums">
-                            {tgt.drug_count}
+                            {formatNumber(tgt.drug_count, locale)}
                           </td>
                           <td className="px-2.5 py-2.5 min-w-[115px]">
                             {score !== null && score !== undefined ? (
@@ -224,7 +226,7 @@ export function TargetsPage() {
                                 </span>
                               </div>
                             ) : (
-                              <span className="text-[12px] text-slate-muted">待同步</span>
+                              <span className="text-[12px] text-slate-muted">{t('targets.pendingSync')}</span>
                             )}
                           </td>
                           <td className="px-2.5 py-2.5">
@@ -241,7 +243,7 @@ export function TargetsPage() {
                                 variant={getTtdStatusVariant(ttd.highest_status)}
                               />
                             ) : (
-                              <span className="text-[12px] text-slate-muted">未导入</span>
+                              <span className="text-[12px] text-slate-muted">{t('targets.notImported')}</span>
                             )}
                           </td>
                           <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
@@ -285,14 +287,14 @@ export function TargetsPage() {
                       variant={getTtdStatusVariant(selectedTarget.ttd.highest_status)}
                     />
                   ) : (
-                    <StatusBadge label={`管线 ${selectedTarget.drug_count}`} variant="neutral" />
+                    <StatusBadge label={t('targets.drawer.pipelineCount', { count: selectedTarget.drug_count })} variant="neutral" />
                   )}
                 </div>
                 <h2 className="text-[18px] leading-[26px] font-semibold text-slate-ink">
                   {selectedTarget.hgnc_symbol}
                 </h2>
                 <p className="text-[13px] text-slate-muted">
-                  {selectedTarget.name ?? '暂无英文名称'}
+                  {selectedTarget.name ?? t('targets.drawer.noEnglishName')}
                   {selectedTarget.gene_family ? ` · ${selectedTarget.gene_family}` : ''}
                 </p>
               </header>
@@ -300,7 +302,7 @@ export function TargetsPage() {
               {/* Open Targets Evidence Card */}
               <section className="border border-hairline-border rounded-lg p-3.5 flex flex-col gap-2.5 bg-lab-canvas/40">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-semibold text-slate-ink">Open Targets 生物学证据</h3>
+                  <h3 className="text-[13px] font-semibold text-slate-ink">{t('targets.drawer.otEvidence')}</h3>
                   {selectedTarget.opentargets?.url ? (
                     <a
                       href={selectedTarget.opentargets.url}
@@ -308,7 +310,7 @@ export function TargetsPage() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-[12px] text-deep-teal hover:underline"
                     >
-                      <span>官网</span>
+                      <span>{t('targets.drawer.officialSite')}</span>
                       <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
                     </a>
                   ) : null}
@@ -317,8 +319,8 @@ export function TargetsPage() {
                 {selectedTarget.opentargets ? (
                   <>
                     <div className="text-[12px] text-slate-muted flex flex-wrap gap-3 font-mono">
-                      <span>总关联疾病: {selectedTarget.opentargets.total_associated_diseases}</span>
-                      <span>肿瘤最高分: {formatScore(selectedTarget.opentargets.max_oncology_score)}</span>
+                      <span>{t('targets.drawer.associatedDiseases', { count: selectedTarget.opentargets.total_associated_diseases })}</span>
+                      <span>{t('targets.drawer.maxOncologyScore', { score: formatScore(selectedTarget.opentargets.max_oncology_score) })}</span>
                     </div>
 
                     {selectedTarget.opentargets.top_oncology_diseases.length > 0 ? (
@@ -336,7 +338,7 @@ export function TargetsPage() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-[12px] text-slate-muted">Top 关联中暂无肿瘤适应症记录。</p>
+                      <p className="text-[12px] text-slate-muted">{t('targets.drawer.noTopDiseases')}</p>
                     )}
 
                     {selectedTarget.opentargets.tractability.positive_labels.length > 0 ? (
@@ -355,7 +357,7 @@ export function TargetsPage() {
                     {selectedTarget.opentargets.safety_events.length > 0 ? (
                       <div className="pt-1 border-t border-hairline-border">
                         <div className="text-[12px] font-medium text-warning-30 mb-1">
-                          安全警示 ({selectedTarget.opentargets.safety_liability_count})
+                          {t('targets.drawer.safetyAlerts', { count: selectedTarget.opentargets.safety_liability_count })}
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {selectedTarget.opentargets.safety_events.map((ev) => (
@@ -367,7 +369,7 @@ export function TargetsPage() {
                   </>
                 ) : (
                   <p className="text-[12px] text-slate-muted">
-                    尚未同步 Open Targets 数据（可运行 <code className="font-mono">sync opentargets</code>）。
+                    {t('targets.drawer.noOtData')}
                   </p>
                 )}
               </section>
@@ -375,7 +377,7 @@ export function TargetsPage() {
               {/* TTD Development Context Card */}
               <section className="border border-hairline-border rounded-lg p-3.5 flex flex-col gap-2 bg-lab-canvas/40">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[13px] font-semibold text-slate-ink">TTD 药物开发历史</h3>
+                  <h3 className="text-[13px] font-semibold text-slate-ink">{t('targets.drawer.ttdHistory')}</h3>
                   {selectedTarget.ttd?.url ? (
                     <a
                       href={selectedTarget.ttd.url}
@@ -392,8 +394,8 @@ export function TargetsPage() {
                 {selectedTarget.ttd ? (
                   <>
                     <div className="text-[12px] text-slate-muted flex flex-wrap gap-3">
-                      <span>类型: {selectedTarget.ttd.target_type ?? '—'}</span>
-                      <span className="font-mono">关联药物: {selectedTarget.ttd.drug_count}</span>
+                      <span>{t('targets.drawer.ttdType', { type: selectedTarget.ttd.target_type ?? '—' })}</span>
+                      <span className="font-mono">{t('targets.drawer.ttdDrugCount', { count: selectedTarget.ttd.drug_count })}</span>
                     </div>
                     {selectedTarget.ttd.indications.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
@@ -410,7 +412,7 @@ export function TargetsPage() {
                   </>
                 ) : (
                   <p className="text-[12px] text-slate-muted">
-                    尚未导入 TTD 数据（可运行 <code className="font-mono">sync ttd -f &lt;TTD_FILE&gt;</code>）。
+                    {t('targets.drawer.noTtdData')}
                   </p>
                 )}
               </section>
@@ -418,10 +420,10 @@ export function TargetsPage() {
               {/* Linked Drugs */}
               <section className="flex flex-col gap-2">
                 <h3 className="text-[13px] font-semibold text-slate-ink">
-                  关联在研管线 ({selectedTarget.drug_count})
+                  {t('targets.drawer.linkedPipelines', { count: selectedTarget.drug_count })}
                 </h3>
                 {selectedTarget.drugs.length === 0 ? (
-                  <p className="text-[12px] text-slate-muted">暂无直接关联药物资产。</p>
+                  <p className="text-[12px] text-slate-muted">{t('targets.drawer.noLinkedDrugs')}</p>
                 ) : (
                   <ul className="border border-hairline-border rounded-lg divide-y divide-hairline-border">
                     {selectedTarget.drugs.map((drug) => (
@@ -434,9 +436,9 @@ export function TargetsPage() {
                             <div className="text-[13px] font-medium text-slate-ink truncate">
                               {drug.canonical_name}
                             </div>
-                            <div className="text-[12px] text-slate-muted">{drug.modality}</div>
+                            <div className="text-[12px] text-slate-muted">{getModalityLabel(t, drug.modality)}</div>
                           </div>
-                          <StatusBadge label={drug.highest_phase ?? 'UNKNOWN'} variant="neutral" />
+                          <StatusBadge label={getPhaseLabel(t, drug.highest_phase)} variant="neutral" />
                         </Link>
                       </li>
                     ))}
@@ -448,13 +450,13 @@ export function TargetsPage() {
                 to={`/drugs?target=${encodeURIComponent(selectedTarget.hgnc_symbol)}`}
                 className="mt-auto inline-flex items-center justify-center px-3 py-2 rounded bg-deep-teal text-on-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
               >
-                在管线库中检索 {selectedTarget.hgnc_symbol} ↗
+                {t('targets.drawer.searchInDrugs', { symbol: selectedTarget.hgnc_symbol })}
               </Link>
             </>
           ) : (
             <EmptyState
-              title="请选择左侧靶点"
-              description="选中任意靶点即可查看 Open Targets 疾病关联、可成药性、安全警示和 TTD 历史阶段。"
+              title={t('targets.drawer.unselectedTitle')}
+              description={t('targets.drawer.unselectedDesc')}
             />
           )}
         </aside>

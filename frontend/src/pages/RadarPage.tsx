@@ -1,5 +1,6 @@
 import { Download, ExternalLink, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
@@ -11,9 +12,13 @@ import {
 } from '../components/ui/AsyncState';
 import { getSeverityVariant } from '../components/ui/statusVariants';
 import { useRadarEvents } from '../hooks/usePharmQueries';
+import { formatDate, formatNumber, getEventTypeLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 import type { RdEventSummary } from '../types/api';
 
 export function RadarPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [isComposing, setIsComposing] = useState(false);
@@ -51,12 +56,19 @@ export function RadarPage() {
     evidence_tier: evidenceTier || undefined,
     risk_only: riskOnly ? true : undefined,
     ai_pharma_only: aiPharmaOnly ? true : undefined,
+    lang: locale,
   });
+
+  const resolveTitle = (ev: RdEventSummary) =>
+    ev.display_title || (locale === 'zh' ? ev.zh_title || ev.title : ev.en_title || ev.title);
+
+  const resolveSummary = (ev: RdEventSummary) =>
+    ev.display_summary || (locale === 'zh' ? ev.zh_summary : ev.en_summary) || null;
 
   return (
     <WorkbenchLayout
-      title="重大突破与失败预警雷达"
-      subtitle="覆盖监管获批、期中数据读出、临床暂停与管线终止信号"
+      title={t('radar.title')}
+      subtitle={t('radar.subtitle')}
       actions={
         <a
           href={exportUrl}
@@ -64,7 +76,7 @@ export function RadarPage() {
           className="inline-flex items-center gap-1.5 bg-panel-white text-slate-ink px-3 py-1.5 rounded border border-hairline-border text-[13px] font-medium hover:bg-neutral-95 transition-colors duration-150 ease-out"
         >
           <Download className="w-4 h-4 text-slate-muted" strokeWidth={1.5} />
-          <span>导出事件表</span>
+          <span>{t('radar.exportEvents')}</span>
         </a>
       }
     >
@@ -76,7 +88,7 @@ export function RadarPage() {
             id="radar-search"
             name="radar_search"
             type="search"
-            aria-label="搜索事件标题或中文摘要"
+            aria-label={t('radar.searchAria')}
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -84,12 +96,12 @@ export function RadarPage() {
               setIsComposing(false);
               setDebouncedQ(e.currentTarget.value.trim());
             }}
-            placeholder="搜索事件标题或中文摘要..."
+            placeholder={t('radar.searchPlaceholder')}
             className="w-full pl-9 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
           />
         </div>
 
-        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="信号极性筛选">
+        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('radar.polarityAria')}>
           <button
             type="button"
             onClick={() => setRiskOnly(false)}
@@ -97,7 +109,7 @@ export function RadarPage() {
               !riskOnly ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
             }`}
           >
-            全部信号
+            {t('radar.allSignals')}
           </button>
           <button
             type="button"
@@ -106,38 +118,38 @@ export function RadarPage() {
               riskOnly ? 'bg-error-95 text-error-30 border border-error-90' : 'text-slate-muted'
             }`}
           >
-            仅风险与终止
+            {t('radar.riskOnly')}
           </button>
         </div>
 
         <select
           id="radar-event-type"
           name="event_type"
-          aria-label="事件类型筛选"
+          aria-label={t('radar.eventTypeAria')}
           value={eventType}
           disabled={riskOnly}
           onChange={(e) => setEventType(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink disabled:opacity-50 focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部事件类型</option>
-          <option value="APPROVAL">监管获批 (APPROVAL)</option>
-          <option value="PHASE_ADVANCE">阶段跃升 (PHASE_ADVANCE)</option>
-          <option value="RESULT_READOUT">临床读出 (RESULT_READOUT)</option>
-          <option value="SAFETY_HOLD">安全性搁置 (SAFETY_HOLD)</option>
-          <option value="TRIAL_TERMINATED">试验终止 (TRIAL_TERMINATED)</option>
-          <option value="BD_DEAL">BD 交易 (BD_DEAL)</option>
-          <option value="DISCOVERY">早期发现 (DISCOVERY)</option>
+          <option value="">{t('radar.allEventTypes')}</option>
+          <option value="APPROVAL">{t('enums.eventType.APPROVAL')} (APPROVAL)</option>
+          <option value="PHASE_ADVANCE">{t('enums.eventType.PHASE_ADVANCE')} (PHASE_ADVANCE)</option>
+          <option value="RESULT_READOUT">{t('enums.eventType.RESULT_READOUT')} (RESULT_READOUT)</option>
+          <option value="SAFETY_HOLD">{t('enums.eventType.SAFETY_HOLD')} (SAFETY_HOLD)</option>
+          <option value="TRIAL_TERMINATED">{t('enums.eventType.TRIAL_TERMINATED')} (TRIAL_TERMINATED)</option>
+          <option value="BD_DEAL">{t('enums.eventType.BD_DEAL')} (BD_DEAL)</option>
+          <option value="DISCOVERY">{t('enums.eventType.DISCOVERY')} (DISCOVERY)</option>
         </select>
 
-        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="重要度筛选">
+        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('radar.severityAria')}>
           {[
-            { value: '', label: '全部重要度' },
+            { value: '', label: t('radar.allSeverities') },
             { value: 'P0', label: 'P0' },
             { value: 'P1', label: 'P1' },
             { value: 'P2', label: 'P2' },
           ].map((opt) => (
             <button
-              key={opt.label}
+              key={opt.value || 'all'}
               type="button"
               onClick={() => setSeverity(opt.value)}
               className={`px-2.5 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
@@ -154,16 +166,16 @@ export function RadarPage() {
         <select
           id="radar-evidence-tier"
           name="evidence_tier"
-          aria-label="证据等级筛选"
+          aria-label={t('radar.tierAria')}
           value={evidenceTier}
           onChange={(e) => setEvidenceTier(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部证据等级</option>
-          <option value="L1">L1 官方监管</option>
-          <option value="L2">L2 临床注册 / 顶刊</option>
-          <option value="L3">L3 企业披露</option>
-          <option value="L4">L4 会议 / 媒体快讯</option>
+          <option value="">{t('radar.allTiers')}</option>
+          <option value="L1">{t('enums.evidenceTier.L1')}</option>
+          <option value="L2">{t('enums.evidenceTier.L2')}</option>
+          <option value="L3">{t('enums.evidenceTier.L3')}</option>
+          <option value="L4">{t('enums.evidenceTier.L4')}</option>
         </select>
 
         <button
@@ -176,11 +188,11 @@ export function RadarPage() {
               : 'bg-lab-canvas text-slate-ink border-hairline-border hover:border-deep-teal'
           }`}
         >
-          AI 制药
+          {t('common.aiPharma')}
         </button>
 
         <span className="text-[12px] text-slate-muted tabular-nums ml-auto">
-          共 {eventsQuery.data?.total ?? 0} 条信号
+          {t('radar.totalSignals', { total: formatNumber(eventsQuery.data?.total ?? 0, locale) })}
         </span>
       </div>
 
@@ -197,11 +209,12 @@ export function RadarPage() {
             </div>
           ) : items.length === 0 ? (
             <div className="bg-panel-white border border-hairline-border rounded-lg">
-              <EmptyState title="未检索到匹配预警事件" />
+              <EmptyState title={t('radar.emptyTitle')} />
             </div>
           ) : (
             items.map((ev) => {
               const active = selectedEvent?.id === ev.id;
+              const summary = resolveSummary(ev);
               return (
                 <article
                   key={ev.id}
@@ -214,18 +227,18 @@ export function RadarPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge label={`${ev.event_type} · ${ev.severity}`} variant={getSeverityVariant(ev.severity)} />
+                      <StatusBadge label={`${getEventTypeLabel(t, ev.event_type)} · ${ev.severity}`} variant={getSeverityVariant(ev.severity)} />
                       <StatusBadge label={ev.evidence_tier} variant="neutral" />
-                      {ev.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
-                      {ev.ai_tags.includes('ai_bd_deal') ? <StatusBadge label="AI BD" variant="info" /> : null}
+                      {ev.is_ai_pharma ? <StatusBadge label={t('common.aiPharma')} variant="teal" /> : null}
+                      {ev.ai_tags.includes('ai_bd_deal') ? <StatusBadge label={t('common.aiBd')} variant="info" /> : null}
                     </div>
                     <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                      {ev.event_date ?? ev.updated_at.slice(0, 10)}
+                      {formatDate(ev.event_date ?? ev.updated_at, locale)}
                     </span>
                   </div>
-                  <h2 className="text-[15px] font-semibold text-slate-ink">{ev.zh_title || ev.title}</h2>
-                  {ev.zh_summary ? (
-                    <p className="text-[13px] text-slate-muted line-clamp-2">{ev.zh_summary}</p>
+                  <h2 className="text-[15px] font-semibold text-slate-ink">{resolveTitle(ev)}</h2>
+                  {summary ? (
+                    <p className="text-[13px] text-slate-muted line-clamp-2">{summary}</p>
                   ) : null}
                 </article>
               );
@@ -241,26 +254,28 @@ export function RadarPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge
-                      label={`${selectedEvent.event_type} · ${selectedEvent.severity}`}
+                      label={`${getEventTypeLabel(t, selectedEvent.event_type)} · ${selectedEvent.severity}`}
                       variant={getSeverityVariant(selectedEvent.severity)}
                     />
-                    {selectedEvent.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
-                    {selectedEvent.ai_tags.includes('ai_bd_deal') ? <StatusBadge label="AI BD" variant="info" /> : null}
+                    {selectedEvent.is_ai_pharma ? <StatusBadge label={t('common.aiPharma')} variant="teal" /> : null}
+                    {selectedEvent.ai_tags.includes('ai_bd_deal') ? <StatusBadge label={t('common.aiBd')} variant="info" /> : null}
                   </div>
                   <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                    {selectedEvent.event_date ?? selectedEvent.updated_at.slice(0, 10)}
+                    {formatDate(selectedEvent.event_date ?? selectedEvent.updated_at, locale)}
                   </span>
                 </div>
                 <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">
-                  {selectedEvent.zh_title || selectedEvent.title}
+                  {resolveTitle(selectedEvent)}
                 </h2>
-                <p className="text-[12px] text-slate-muted">{selectedEvent.title}</p>
+                {resolveTitle(selectedEvent) !== selectedEvent.title ? (
+                  <p className="text-[12px] text-slate-muted">{selectedEvent.title}</p>
+                ) : null}
               </header>
 
               <div className="flex flex-col gap-2">
-                <span className="text-[13px] font-semibold text-deep-teal">结构化研判摘要</span>
+                <span className="text-[13px] font-semibold text-deep-teal">{t('radar.summaryHeading')}</span>
                 <p className="text-[13px] text-slate-ink leading-relaxed p-3 rounded bg-lab-canvas border border-hairline-border">
-                  {selectedEvent.zh_summary || '暂无中文结构化摘要，请查阅原始出处链接。'}
+                  {resolveSummary(selectedEvent) || t('radar.noSummary')}
                 </p>
               </div>
 
@@ -270,7 +285,7 @@ export function RadarPage() {
                     to={`/drugs/${selectedEvent.drug_id}`}
                     className="text-[13px] font-medium text-deep-teal hover:underline"
                   >
-                    查看关联药物档案 ↗
+                    {t('radar.viewDrug')}
                   </Link>
                 ) : null}
                 {selectedEvent.source_url ? (
@@ -280,14 +295,14 @@ export function RadarPage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[13px] font-medium text-slate-ink hover:text-deep-teal hover:underline"
                   >
-                    <span>原始出处</span>
+                    <span>{t('common.originalSource')}</span>
                     <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                   </a>
                 ) : null}
               </div>
             </>
           ) : (
-            <EmptyState title="未选中预警事件" description="点击左侧事件卡片即可查看研判要点与出处溯源。" />
+            <EmptyState title={t('radar.unselectedTitle')} description={t('radar.unselectedDesc')} />
           )}
         </aside>
       </div>

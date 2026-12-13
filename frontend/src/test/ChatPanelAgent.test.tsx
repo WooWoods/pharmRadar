@@ -135,6 +135,7 @@ describe('ChatPanel agent mode', () => {
     expect(url).toBe('/api/v1/agent/run');
     expect(JSON.parse(String(init.body))).toEqual({
       messages: [{ role: 'user', content: '按模态汇总药物' }],
+      locale: 'zh',
     });
 
     await waitFor(() => expect(screen.getByText('共 2 个模态。')).toBeInTheDocument());

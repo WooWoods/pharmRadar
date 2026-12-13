@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, status
 from src.database import DbDep
 from src.exceptions import ErrorResponse
 from src.i18n import LocaleDep, pick_required_text
+from src.intelligence.translator import lazy_translation_queue
 from src.portal import service as portal_service
 from src.trials import service as trial_service
 from src.trials.dependencies import ValidTrialDep
@@ -37,6 +38,9 @@ async def list_trials_endpoint(
         limit=limit,
         offset=offset,
     )
+    for item in items:
+        if locale == "zh" and not (item.zh_brief_title or "").strip():
+            lazy_translation_queue.enqueue("clinical_trial", item.id, "zh")
     return TrialListResponse(
         total=total,
         items=[

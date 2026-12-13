@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, status
 
 from src.database import DbDep
 from src.drugs import service as drug_service
-from src.drugs.constants import ReviewStatus
+from src.drugs.constants import DrugScope, DrugSortBy, ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.drugs.schemas import DrugDetail, DrugListResponse, DrugSummary, TargetListResponse
 from src.exceptions import ErrorResponse
@@ -29,6 +29,8 @@ async def list_drugs_endpoint(
     target: Annotated[str | None, Query(max_length=64)] = None,
     review_status: Annotated[ReviewStatus | None, Query()] = None,
     ai_pharma_only: Annotated[bool, Query()] = False,
+    scope: Annotated[DrugScope | None, Query()] = None,
+    sort_by: Annotated[DrugSortBy, Query()] = DrugSortBy.ACTIVITY,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DrugListResponse:
@@ -40,6 +42,8 @@ async def list_drugs_endpoint(
         target_symbol=target,
         review_status=review_status.value if review_status else None,
         ai_pharma_only=ai_pharma_only,
+        scope=scope.value if scope else None,
+        sort_by=sort_by.value,
         limit=limit,
         offset=offset,
     )
@@ -53,6 +57,10 @@ async def list_drugs_endpoint(
                     fallback=row["drug"].canonical_name,
                 ),
                 "trial_count": row["trial_count"],
+                "primary_trial_count": row["primary_trial_count"],
+                "recent_trial_count": row["recent_trial_count"],
+                "recent_event_count": row["recent_event_count"],
+                "latest_activity_date": row["latest_activity_date"],
                 "targets": row["targets"],
                 "is_ai_pharma": row["is_ai_pharma"],
                 "ai_tags": row["ai_tags"],

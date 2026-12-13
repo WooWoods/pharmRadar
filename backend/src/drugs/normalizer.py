@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,13 +9,16 @@ from src.drugs.constants import (
     DRUG_INTERVENTION_TYPES,
     EXCLUDED_INTERVENTION_TERMS,
     AliasType,
+    DrugRole,
     EntityType,
     OrgRole,
     ReviewStatus,
+    classify_drug_role,
     higher_phase,
     infer_modality,
 )
 from src.drugs.models import Drug, DrugOrganization, EntityAlias, Organization
+from src.trials.constants import TrialDrugRole
 from src.trials.models import ClinicalTrial, TrialDrug
 
 _PREFIX_RE = re.compile(r"^(?:drug|biological|combination product)\s*:\s*", re.IGNORECASE)
@@ -54,11 +57,44 @@ def is_excluded_intervention(name: str) -> bool:
         return True
     if lower in EXCLUDED_INTERVENTION_TERMS:
         return True
-    if lower.startswith(("placebo", "matching placebo", "no intervention", "standard of care")):
+    if lower.startswith(
+        ("placebo", "matching placebo", "no intervention", "standard of care", "rescue medication")
+    ):
+        return True
+    if "therapeutic procedure" in lower:
         return True
     if "investigator" in lower and "choice" in lower:
         return True
     return False
+
+
+def infer_study_role(
+    drug_role: str,
+    arm_types: list[str] | None,
+    trial_has_innovative: bool,
+) -> str:
+    """Infer a drug's study role (EXPERIMENTAL / COMPARATOR / BACKBONE / UNKNOWN) in a trial."""
+    if drug_role == DrugRole.NON_DRUG_NOISE:
+        return TrialDrugRole.UNKNOWN
+    if arm_types:
+        if "EXPERIMENTAL" in arm_types:
+            if (
+                drug_role in (DrugRole.CHEMO_BACKBONE, DrugRole.SUPPORTIVE)
+                and trial_has_innovative
+            ):
+                return TrialDrugRole.BACKBONE
+            return TrialDrugRole.EXPERIMENTAL
+        if any(
+            t in arm_types
+            for t in ("ACTIVE_COMPARATOR", "PLACEBO_COMPARATOR", "SHAM_COMPARATOR")
+        ):
+            return TrialDrugRole.COMPARATOR
+        return TrialDrugRole.UNKNOWN
+    if drug_role == DrugRole.INNOVATIVE:
+        return TrialDrugRole.EXPERIMENTAL
+    if drug_role in (DrugRole.CHEMO_BACKBONE, DrugRole.SUPPORTIVE):
+        return TrialDrugRole.BACKBONE if trial_has_innovative else TrialDrugRole.COMPARATOR
+    return TrialDrugRole.UNKNOWN
 
 
 def _guess_alias_type(value: str) -> AliasType:
@@ -136,6 +172,7 @@ async def extract_entities_from_trials(
 
         # 2. Drug & alias extraction from interventions
         interventions = trial.interventions_json or []
+        resolved_links: list[tuple[Drug, str, list[str]]] = []
         for item in interventions:
             if not isinstance(item, dict):
                 continue
@@ -184,6 +221,7 @@ async def extract_entities_from_trials(
                     modality=modality,
                     highest_phase=trial.phase,
                     review_status=ReviewStatus.AUTO,
+                    drug_role=classify_drug_role(base_name, None),
                 )
                 session.add(drug)
                 await session.flush()
@@ -217,19 +255,9 @@ async def extract_entities_from_trials(
                 alias_drug_map[a_norm] = drug.id
                 stats.aliases_created += 1
 
-            # Link trial <-> drug
-            td_key = (trial.id, drug.id)
-            if td_key not in existing_trial_drugs:
-                session.add(
-                    TrialDrug(
-                        clinical_trial_id=trial.id,
-                        drug_id=drug.id,
-                        intervention_name=raw_name[:255],
-                        arm_role=int_type,
-                    )
-                )
-                existing_trial_drugs.add(td_key)
-                stats.links_created += 1
+            raw_arm_types = item.get("arm_types")
+            arm_types = [str(t) for t in raw_arm_types] if isinstance(raw_arm_types, list) else []
+            resolved_links.append((drug, int_type, raw_name, arm_types))
 
             # Link drug <-> sponsor organization
             if sponsor_org is not None:
@@ -243,6 +271,105 @@ async def extract_entities_from_trials(
                         )
                     )
                     existing_drug_orgs.add(do_key)
+
+        trial_has_innovative = any(
+            d.drug_role == DrugRole.INNOVATIVE for d, _, _, _ in resolved_links
+        )
+        for drug, int_type, raw_name, arm_types in resolved_links:
+            td_key = (trial.id, drug.id)
+            if td_key not in existing_trial_drugs:
+                session.add(
+                    TrialDrug(
+                        clinical_trial_id=trial.id,
+                        drug_id=drug.id,
+                        intervention_name=raw_name[:255],
+                        arm_role=int_type,
+                        study_role=infer_study_role(
+                            drug.drug_role,
+                            arm_types,
+                            trial_has_innovative,
+                        ),
+                    )
+                )
+                existing_trial_drugs.add(td_key)
+                stats.links_created += 1
+
+    await session.commit()
+    return stats
+
+
+@dataclass(slots=True)
+class RoleBackfillStats:
+    """Summary counters for backfilling Drug.drug_role and TrialDrug.study_role."""
+
+    drugs_updated: int = 0
+    trial_drugs_updated: int = 0
+    drug_role_counts: dict[str, int] = field(default_factory=dict)
+    study_role_counts: dict[str, int] = field(default_factory=dict)
+
+
+async def backfill_drug_and_trial_roles(session: AsyncSession) -> RoleBackfillStats:
+    """Idempotently classify Drug.drug_role and TrialDrug.study_role across existing records."""
+    stats = RoleBackfillStats()
+    drug_roles: dict[int, str] = {}
+
+    drugs = list((await session.execute(select(Drug))).scalars())
+    for drug in drugs:
+        new_role = classify_drug_role(drug.canonical_name, drug.inn_name)
+        if drug.drug_role != new_role:
+            drug.drug_role = new_role
+            stats.drugs_updated += 1
+        drug_roles[drug.id] = new_role
+        stats.drug_role_counts[new_role] = stats.drug_role_counts.get(new_role, 0) + 1
+
+    trial_drugs = list((await session.execute(select(TrialDrug))).scalars())
+    innovative_trial_ids: set[int] = {
+        td.clinical_trial_id
+        for td in trial_drugs
+        if drug_roles.get(td.drug_id) == DrugRole.INNOVATIVE
+    }
+
+    # Build (trial_id, intervention_name_lower) -> arm_types when interventions_json has arm_types.
+    arm_types_by_trial: dict[int, dict[str, list[str]]] = {}
+    trial_ids_in_links = {td.clinical_trial_id for td in trial_drugs}
+    if trial_ids_in_links:
+        for tid, interventions in (
+            await session.execute(
+                select(ClinicalTrial.id, ClinicalTrial.interventions_json).where(
+                    ClinicalTrial.interventions_json.is_not(None)
+                )
+            )
+        ).all():
+            if tid not in trial_ids_in_links or not isinstance(interventions, list):
+                continue
+            per_name: dict[str, list[str]] = {}
+            for item in interventions:
+                if not isinstance(item, dict):
+                    continue
+                raw_arm_types = item.get("arm_types")
+                name = (item.get("name") or "").strip().lower()
+                if name and isinstance(raw_arm_types, list) and raw_arm_types:
+                    per_name[name] = [str(t) for t in raw_arm_types]
+            if per_name:
+                arm_types_by_trial[tid] = per_name
+
+    for td in trial_drugs:
+        d_role = drug_roles.get(td.drug_id, DrugRole.INNOVATIVE)
+        trial_arm_map = arm_types_by_trial.get(td.clinical_trial_id)
+        arm_types: list[str] | None = None
+        if trial_arm_map and td.intervention_name:
+            arm_types = trial_arm_map.get(td.intervention_name.strip().lower())
+        new_study_role = infer_study_role(
+            d_role,
+            arm_types,
+            td.clinical_trial_id in innovative_trial_ids,
+        )
+        if td.study_role != new_study_role:
+            td.study_role = new_study_role
+            stats.trial_drugs_updated += 1
+        stats.study_role_counts[new_study_role] = (
+            stats.study_role_counts.get(new_study_role, 0) + 1
+        )
 
     await session.commit()
     return stats

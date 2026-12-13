@@ -18,9 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.agent.artifacts import build_chart_artifact, build_table_artifact
 from src.agent.config import agent_settings
 from src.agent.schemas import Artifact
-from src.agent.tools import TOOLS_BY_NAME, ToolError, ToolResult, tool_schemas
+from src.agent.tools import TOOLS_BY_NAME, ToolError, ToolResult, execute_tool, tool_schemas
 from src.chat import service as chat_service
 from src.exceptions import AppException, BadRequestException
+from src.i18n import DEFAULT_LOCALE, Locale
 from src.intelligence.config import IntelligenceSettings, intelligence_settings
 
 PROMPT_VERSION = "v1.1.0"
@@ -118,6 +119,16 @@ RENDER_CHART_TOOL: dict[str, Any] = {
 SUMMARY_SYSTEM = (
     "你是 PharmRadar 的数据助手。用中文写一段简短总结：做了什么、关键发现、数据口径与局限。"
     "只使用材料里出现的数字，不添加材料中没有的数字。不提供用药建议、剂量或治疗推荐。"
+)
+SUMMARY_SYSTEM_EN = (
+    "You are PharmRadar's data assistant. Write a concise English summary covering: "
+    "what was queried, key findings, data scope, and limitations. "
+    "Use only numbers present in the provided materials; "
+    "never invent numbers or give medical/dosing recommendations."
+)
+EN_SYSTEM_DIRECTIVE = (
+    "\n\nLanguage requirement: The user's interface is in English. "
+    "Write all table titles, column labels, chart labels, and notes in clear, professional English."
 )
 
 _STOP_REASONS: dict[str, str] = {
@@ -271,6 +282,8 @@ def _summary_messages(
     results: dict[str, ToolResult],
     artifacts: list[Artifact],
     stop_reason: str,
+    *,
+    locale: Locale = DEFAULT_LOCALE,
 ) -> list[dict[str, Any]]:
     """Material for the final write-up; the model sees results, never raw tables."""
     digest = {
@@ -301,7 +314,26 @@ def _summary_messages(
     unfinished = ""
     if stop_reason != "completed":
         reason = _STOP_REASONS.get(stop_reason, stop_reason)
-        unfinished = f"任务没有完成（{reason}），请在总结开头如实说明。\n"
+        unfinished = (
+            f"The task did not complete ({reason}); state this upfront.\n"
+            if locale == "en"
+            else f"任务没有完成（{reason}），请在总结开头如实说明。\n"
+        )
+    if locale == "en":
+        return [
+            {"role": "system", "content": SUMMARY_SYSTEM_EN},
+            {
+                "role": "user",
+                "content": (
+                    f"User task: {task}\n\n"
+                    f"Materials:\n{json.dumps(digest, ensure_ascii=False)}\n\n"
+                    f"{unfinished}"
+                    "Requirements: under 150 words; state what was done, list 2-4 key numbers, "
+                    "and end with one sentence on data limitations. "
+                    "If no data was retrieved, state that directly without fabricating."
+                ),
+            },
+        ]
     return [
         {"role": "system", "content": SUMMARY_SYSTEM},
         {
@@ -322,6 +354,7 @@ async def run_agent(
     session: AsyncSession,
     *,
     messages: list[dict[str, Any]],
+    locale: Locale = DEFAULT_LOCALE,
     settings_override: IntelligenceSettings | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Run one agent task and yield its SSE payloads.
@@ -345,8 +378,9 @@ async def run_agent(
         for turn in messages[:-1]
         if turn.get("role") in {"user", "assistant"} and isinstance(turn.get("content"), str)
     ][-MAX_HISTORY_TURNS:]
+    system_prompt = SYSTEM_PROMPT + (EN_SYSTEM_DIRECTIVE if locale == "en" else "")
     conversation: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         *history,
         {"role": "user", "content": task},
     ]
@@ -439,7 +473,7 @@ async def run_agent(
                         }
                     artifacts.append(artifact)
                 elif spec is not None:
-                    result = await spec.handler(session, call.arguments)
+                    result = await execute_tool(spec, session, call.arguments, locale=locale)
                     result.ref = ref
                     results[ref] = result
                     row_count = len(result.rows)
@@ -500,8 +534,9 @@ async def run_agent(
     try:
         async for delta in chat_service.stream_chat_completion(
             client,
-            messages=_summary_messages(task, results, artifacts, stop_reason),
+            messages=_summary_messages(task, results, artifacts, stop_reason, locale=locale),
             temperature=0.3,
+            locale=locale,
             settings_override=cfg,
         ):
             yield {"delta": delta}
@@ -511,7 +546,7 @@ async def run_agent(
         yield {
             "error": {
                 "code": "LLM_UPSTREAM_ERROR",
-                "message": chat_service.connection_error_message(exc),
+                "message": chat_service.connection_error_message(exc, locale=locale),
             }
         }
 

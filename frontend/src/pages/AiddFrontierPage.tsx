@@ -1,5 +1,6 @@
 import { ExternalLink, Search, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import {
@@ -10,36 +11,28 @@ import {
 } from '../components/ui/AsyncState';
 import { getSeverityVariant, type BadgeVariant } from '../components/ui/statusVariants';
 import { useAiddPapers, useRadarEvents } from '../hooks/usePharmQueries';
-import type { AiddPaperOut } from '../types/api';
+import { formatDate, formatNumber, getEventTypeLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
+import type { AiddPaperOut, RdEventSummary } from '../types/api';
 
 type ActiveTab = 'papers' | 'industry' | 'resources';
 type PubFilter = 'ALL' | 'PEER' | 'PREPRINT';
 type SortMode = 'score' | 'recent';
 
-const SUBTOPIC_OPTIONS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: 'aidd_molecule_gen', label: '分子生成' },
-  { key: 'aidd_protein_design', label: '蛋白/抗体设计' },
-  { key: 'aidd_structure_pred', label: '结构预测' },
-  { key: 'aidd_docking_affinity', label: '对接与亲和力' },
-  { key: 'aidd_admet_tox', label: 'ADMET/毒理' },
-  { key: 'aidd_retrosynthesis', label: '逆合成' },
-  { key: 'aidd_target_discovery', label: '靶点发现' },
-  { key: 'aidd_phenotypic_imaging', label: '表型/影像' },
-  { key: 'aidd_clinical_ai', label: '临床试验 AI' },
-  { key: 'aidd_bio_foundation', label: '生物大模型' },
-];
+const SUBTOPIC_KEYS = [
+  'aidd_molecule_gen',
+  'aidd_protein_design',
+  'aidd_structure_pred',
+  'aidd_docking_affinity',
+  'aidd_admet_tox',
+  'aidd_retrosynthesis',
+  'aidd_target_discovery',
+  'aidd_phenotypic_imaging',
+  'aidd_clinical_ai',
+  'aidd_bio_foundation',
+] as const;
 
-const SUBTOPIC_LABEL_MAP: Record<string, string> = Object.fromEntries(
-  SUBTOPIC_OPTIONS.map((item) => [item.key, item.label]),
-);
-
-const SOURCE_GROUP_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: '', label: '全部来源' },
-  { id: 'arxiv', label: 'arXiv' },
-  { id: 'biorxiv', label: 'bioRxiv' },
-  { id: 'medrxiv', label: 'medRxiv' },
-  { id: 'journal', label: '权威期刊' },
-];
+const SOURCE_GROUP_KEYS = ['', 'arxiv', 'biorxiv', 'medrxiv', 'journal'] as const;
 
 interface CuratedResource {
   name: string;
@@ -49,52 +42,102 @@ interface CuratedResource {
   internalRoute?: { to: string; label: string };
 }
 
-const CURATED_RESOURCES: ReadonlyArray<CuratedResource> = [
-  {
-    name: 'Open Targets Platform',
-    category: '靶点与疾病证据库',
-    description:
-      '整合 23 个公共数据源的靶点-疾病关联、可成药性（SM/AB/PR/OC）与安全警示，已接入 PharmRadar 靶点工作台。',
-    url: 'https://platform.opentargets.org/',
-    internalRoute: { to: '/targets', label: '打开本地靶点工作台' },
-  },
-  {
-    name: 'TTD (Therapeutic Target Database)',
-    category: '治疗靶点与药物开发上下文',
-    description:
-      '收录治疗靶点与在研/获批药物及适应症历史，回答靶点是否曾进入临床或上市开发阶段。',
-    url: 'https://idrblab.net/ttd/',
-    internalRoute: { to: '/targets', label: '查看靶点成药阶段' },
-  },
-  {
-    name: 'awesome-AIDD',
-    category: '开源清单与知识库',
-    description:
-      'GitHub 社区维护的 AIDD 综述、分子表示、蛋白结构预测、结合位点预测与数据集/基准导航（如 DrugOOD）。',
-    url: 'https://github.com/daiyun02211/awesome-AIDD',
-  },
-  {
-    name: 'Therapeutics Data Commons (TDC)',
-    category: '机器学习药物发现基准',
-    description:
-      '涵盖 ADMET、DTI 结合亲和力、分子生成与逆合成等标准化评估数据集与公开排行榜。',
-    url: 'https://tdcommons.ai/',
-  },
-  {
-    name: 'AIDD Idea Atlas',
-    category: '研究选题图谱',
-    description:
-      '面向 AI 药物发现科研人员的公开免费选题图谱，覆盖多方向课题拆解与研究切入点梳理。',
-    url: 'https://aiddea.minddanceai.com/',
-  },
-  {
-    name: 'EU AIDD Project',
-    category: '欧盟研究联盟与开源工具',
-    description:
-      '欧盟 AIDD 博士培养与科研项目官网，提供化学信息学与深度学习药物发现专刊论文及开源代码库。',
-    url: 'https://aidd.ochem.eu/',
-  },
-];
+function getCuratedResources(locale: 'zh' | 'en'): ReadonlyArray<CuratedResource> {
+  if (locale === 'en') {
+    return [
+      {
+        name: 'Open Targets Platform',
+        category: 'Target & Disease Evidence',
+        description:
+          'Integrates 23 public data sources for target-disease associations, tractability (SM/AB/PR/OC), and safety liabilities.',
+        url: 'https://platform.opentargets.org/',
+        internalRoute: { to: '/targets', label: 'Open Target Workbench' },
+      },
+      {
+        name: 'TTD (Therapeutic Target Database)',
+        category: 'Target & Drug Context',
+        description:
+          'Catalogs therapeutic targets with clinical/approved drugs and historical indications.',
+        url: 'https://idrblab.net/ttd/',
+        internalRoute: { to: '/targets', label: 'View Target Stages' },
+      },
+      {
+        name: 'awesome-AIDD',
+        category: 'Open Curated List',
+        description:
+          'Community-maintained index of AIDD reviews, molecular representations, structure prediction, and benchmarks (e.g., DrugOOD).',
+        url: 'https://github.com/daiyun02211/awesome-AIDD',
+      },
+      {
+        name: 'Therapeutics Data Commons (TDC)',
+        category: 'ML Drug Discovery Benchmarks',
+        description:
+          'Standardized evaluation datasets and public leaderboards for ADMET, DTI affinity, generation, and retrosynthesis.',
+        url: 'https://tdcommons.ai/',
+      },
+      {
+        name: 'AIDD Idea Atlas',
+        category: 'Research Topic Map',
+        description:
+          'Open research map for AI drug discovery scientists covering topic breakdowns and entry points.',
+        url: 'https://aiddea.minddanceai.com/',
+      },
+      {
+        name: 'EU AIDD Project',
+        category: 'EU Research Consortium',
+        description:
+          'European Union AIDD doctoral training network providing cheminformatics & deep learning papers and open-source code.',
+        url: 'https://aidd.ochem.eu/',
+      },
+    ];
+  }
+  return [
+    {
+      name: 'Open Targets Platform',
+      category: '靶点与疾病证据库',
+      description:
+        '整合 23 个公共数据源的靶点-疾病关联、可成药性（SM/AB/PR/OC）与安全警示，已接入 PharmRadar 靶点工作台。',
+      url: 'https://platform.opentargets.org/',
+      internalRoute: { to: '/targets', label: '打开本地靶点工作台' },
+    },
+    {
+      name: 'TTD (Therapeutic Target Database)',
+      category: '治疗靶点与药物开发上下文',
+      description:
+        '收录治疗靶点与在研/获批药物及适应症历史，回答靶点是否曾进入临床或上市开发阶段。',
+      url: 'https://idrblab.net/ttd/',
+      internalRoute: { to: '/targets', label: '查看靶点成药阶段' },
+    },
+    {
+      name: 'awesome-AIDD',
+      category: '开源清单与知识库',
+      description:
+        'GitHub 社区维护的 AIDD 综述、分子表示、蛋白结构预测、结合位点预测与数据集/基准导航（如 DrugOOD）。',
+      url: 'https://github.com/daiyun02211/awesome-AIDD',
+    },
+    {
+      name: 'Therapeutics Data Commons (TDC)',
+      category: '机器学习药物发现基准',
+      description:
+        '涵盖 ADMET、DTI 结合亲和力、分子生成与逆合成等标准化评估数据集与公开排行榜。',
+      url: 'https://tdcommons.ai/',
+    },
+    {
+      name: 'AIDD Idea Atlas',
+      category: '研究选题图谱',
+      description:
+        '面向 AI 药物发现科研人员的公开免费选题图谱，覆盖多方向课题拆解与研究切入点梳理。',
+      url: 'https://aiddea.minddanceai.com/',
+    },
+    {
+      name: 'EU AIDD Project',
+      category: '欧盟研究联盟与开源工具',
+      description:
+        '欧盟 AIDD 博士培养与科研项目官网，提供化学信息学与深度学习药物发现专刊论文及开源代码库。',
+      url: 'https://aidd.ochem.eu/',
+    },
+  ];
+}
 
 function getScoreVariant(score: number): BadgeVariant {
   if (score >= 70) return 'teal';
@@ -102,11 +145,9 @@ function getScoreVariant(score: number): BadgeVariant {
   return 'neutral';
 }
 
-function getSubtopicLabel(key: string): string {
-  return SUBTOPIC_LABEL_MAP[key] ?? key;
-}
-
 export function AiddFrontierPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [activeTab, setActiveTab] = useState<ActiveTab>('papers');
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -155,16 +196,35 @@ export function AiddFrontierPage() {
     papers.find((p) => p.id === selectedId) ?? papers[0] ?? null;
 
   const industryEvents = industryQuery.data?.items ?? [];
+  const curatedResources = getCuratedResources(locale);
+
+  const getSubtopicLabel = (key: string) => {
+    const full = `aidd.subtopics.${key}`;
+    const label = t(full);
+    return label === full ? key : label;
+  };
+
+  const resolvePaperTitle = (paper: AiddPaperOut) =>
+    paper.display_title || (locale === 'zh' ? paper.zh_title || paper.title : paper.en_title || paper.title);
+
+  const resolvePaperSummary = (paper: AiddPaperOut) =>
+    paper.display_summary || (locale === 'zh' ? paper.zh_summary : paper.en_summary) || paper.abstract || null;
+
+  const resolveEventTitle = (ev: RdEventSummary) =>
+    ev.display_title || (locale === 'zh' ? ev.zh_title || ev.title : ev.en_title || ev.title);
+
+  const resolveEventSummary = (ev: RdEventSummary) =>
+    ev.display_summary || (locale === 'zh' ? ev.zh_summary : ev.en_summary) || null;
 
   return (
     <WorkbenchLayout
-      title="AIDD 前沿情报工作台"
-      subtitle="每日聚合 arXiv / bioRxiv / medRxiv 与权威期刊的 AI 药物发现文献、产业动态与开源基准"
+      title={t('aidd.title')}
+      subtitle={t('aidd.subtitle')}
       actions={
         <div className="hidden xl:flex items-center gap-2 text-[12px] text-slate-muted font-mono">
-          <span>已收录 AIDD 文献：</span>
+          <span>{t('aidd.indexedCount')}</span>
           <span className="px-2 py-0.5 rounded bg-lab-canvas border border-hairline-border text-slate-ink">
-            {papersQuery.data?.total ?? '—'}
+            {papersQuery.data?.total !== undefined ? formatNumber(papersQuery.data.total, locale) : '—'}
           </span>
         </div>
       }
@@ -172,9 +232,9 @@ export function AiddFrontierPage() {
       {/* Top Tab Bar */}
       <div className="bg-panel-white border-b border-hairline-border px-4 lg:px-6 pt-2 flex flex-wrap items-center gap-2">
         {[
-          { id: 'papers' as const, label: '论文简报' },
-          { id: 'industry' as const, label: 'AI 制药动态与 BD' },
-          { id: 'resources' as const, label: '开源基准与知识库' },
+          { id: 'papers' as const, label: t('aidd.tabs.papers') },
+          { id: 'industry' as const, label: t('aidd.tabs.industry') },
+          { id: 'resources' as const, label: t('aidd.tabs.resources') },
         ].map((tab) => {
           const isCurrent = activeTab === tab.id;
           return (
@@ -202,7 +262,7 @@ export function AiddFrontierPage() {
           <div
             className="bg-panel-white border-b border-hairline-border px-4 lg:px-6 py-2.5 flex flex-wrap items-center gap-1.5"
             role="group"
-            aria-label="AIDD 子方向筛选"
+            aria-label={t('aidd.subtopicAria')}
           >
             <button
               type="button"
@@ -213,23 +273,23 @@ export function AiddFrontierPage() {
                   : 'bg-lab-canvas text-slate-ink border-hairline-border hover:border-deep-teal'
               }`}
             >
-              全部方向
+              {t('aidd.allSubtopics')}
             </button>
-            {SUBTOPIC_OPTIONS.map((opt) => {
-              const count = subtopicCountMap[opt.key] ?? 0;
-              const active = subtopic === opt.key;
+            {SUBTOPIC_KEYS.map((key) => {
+              const count = subtopicCountMap[key] ?? 0;
+              const active = subtopic === key;
               return (
                 <button
-                  key={opt.key}
+                  key={key}
                   type="button"
-                  onClick={() => setSubtopic(active ? '' : opt.key)}
+                  onClick={() => setSubtopic(active ? '' : key)}
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium border transition-colors duration-150 ease-out ${
                     active
                       ? 'bg-deep-teal text-on-deep-teal border-deep-teal'
                       : 'bg-lab-canvas text-slate-ink border-hairline-border hover:border-deep-teal'
                   }`}
                 >
-                  <span>{opt.label}</span>
+                  <span>{getSubtopicLabel(key)}</span>
                   <span
                     className={`font-mono text-[11px] tabular-nums ${
                       active ? 'text-on-deep-teal/80' : 'text-slate-muted'
@@ -260,8 +320,8 @@ export function AiddFrontierPage() {
                   setIsComposing(false);
                   setDebouncedQ(e.currentTarget.value.trim());
                 }}
-                placeholder="搜索论文标题、摘要或作者..."
-                aria-label="搜索 AIDD 文献"
+                placeholder={t('aidd.searchPlaceholder')}
+                aria-label={t('aidd.searchAria')}
                 className="w-full pl-9 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
               />
             </div>
@@ -269,20 +329,20 @@ export function AiddFrontierPage() {
             <div
               className="inline-flex flex-wrap items-center rounded border border-hairline-border bg-lab-canvas p-0.5 gap-0.5"
               role="group"
-              aria-label="来源分组筛选"
+              aria-label={t('aidd.sourceAria')}
             >
-              {SOURCE_GROUP_FILTERS.map((opt) => (
+              {SOURCE_GROUP_KEYS.map((key) => (
                 <button
-                  key={opt.id || 'all'}
+                  key={key || 'all'}
                   type="button"
-                  onClick={() => setSourceGroup(opt.id)}
+                  onClick={() => setSourceGroup(key)}
                   className={`px-2.5 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
-                    sourceGroup === opt.id
+                    sourceGroup === key
                       ? 'bg-deep-teal text-on-deep-teal'
                       : 'text-slate-muted hover:text-slate-ink'
                   }`}
                 >
-                  {opt.label}
+                  {t(`aidd.sourceGroups.${key || 'all'}`)}
                 </button>
               ))}
             </div>
@@ -290,14 +350,14 @@ export function AiddFrontierPage() {
             <select
               id="aidd-pub-filter"
               name="pub_filter"
-              aria-label="出版类型筛选"
+              aria-label={t('aidd.pubTypeAria')}
               value={pubFilter}
               onChange={(e) => setPubFilter(e.target.value as PubFilter)}
               className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
             >
-              <option value="ALL">全部类型</option>
-              <option value="PEER">同行评审</option>
-              <option value="PREPRINT">预印本</option>
+              <option value="ALL">{t('aidd.pubAll')}</option>
+              <option value="PEER">{t('aidd.pubPeer')}</option>
+              <option value="PREPRINT">{t('aidd.pubPreprint')}</option>
             </select>
 
             <label className="inline-flex items-center gap-2 text-[13px] text-slate-ink cursor-pointer select-none">
@@ -309,23 +369,23 @@ export function AiddFrontierPage() {
                 onChange={(e) => setOncologyOnly(e.target.checked)}
                 className="rounded border-hairline-border text-deep-teal focus:ring-deep-teal"
               />
-              <span>仅看肿瘤相关</span>
+              <span>{t('aidd.oncologyOnly')}</span>
             </label>
 
             <select
               id="aidd-sort-mode"
               name="sort_mode"
-              aria-label="排序方式"
+              aria-label={t('aidd.sortAria')}
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
               className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
             >
-              <option value="score">按相关度评分</option>
-              <option value="recent">按发布时间</option>
+              <option value="score">{t('aidd.sortScore')}</option>
+              <option value="recent">{t('aidd.sortRecent')}</option>
             </select>
 
             <span className="text-[12px] text-slate-muted tabular-nums ml-auto">
-              共 {papersQuery.data?.total ?? 0} 篇文献
+              {t('aidd.totalPapers', { total: formatNumber(papersQuery.data?.total ?? 0, locale) })}
             </span>
           </div>
 
@@ -339,24 +399,21 @@ export function AiddFrontierPage() {
               ) : papersQuery.isError ? (
                 <div className="bg-panel-white border border-hairline-border rounded-lg">
                   <ErrorState
-                    message={
-                      papersQuery.error instanceof Error
-                        ? papersQuery.error.message
-                        : 'AIDD 文献加载失败'
-                    }
+                    message={papersQuery.error instanceof Error ? papersQuery.error.message : t('common.errorTitle')}
                     onRetry={() => void papersQuery.refetch()}
                   />
                 </div>
               ) : papers.length === 0 ? (
                 <div className="bg-panel-white border border-hairline-border rounded-lg">
                   <EmptyState
-                    title="未检索到匹配的 AIDD 文献"
-                    description="请调整子方向、来源或检索词；也可运行 `sync aidd-papers` 拉取最新预印本与期刊。"
+                    title={t('aidd.emptyPapersTitle')}
+                    description={t('aidd.emptyPapersDesc')}
                   />
                 </div>
               ) : (
                 papers.map((paper) => {
                   const active = selectedPaper?.id === paper.id;
+                  const summary = resolvePaperSummary(paper);
                   return (
                     <article
                       key={paper.id}
@@ -370,31 +427,29 @@ export function AiddFrontierPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge
-                            label={`评分 ${paper.aidd_score}`}
+                            label={t('aidd.scoreBadge', { score: paper.aidd_score })}
                             variant={getScoreVariant(paper.aidd_score)}
                           />
                           <StatusBadge label={paper.source_name} variant="neutral" />
                           <StatusBadge
-                            label={paper.is_preprint ? '预印本' : '同行评审'}
+                            label={paper.is_preprint ? t('aidd.pubPreprint') : t('aidd.pubPeer')}
                             variant={paper.is_preprint ? 'neutral' : 'info'}
                           />
                           {paper.has_oncology_context ? (
-                            <StatusBadge label="肿瘤相关" variant="warning" />
+                            <StatusBadge label={t('aidd.oncologyBadge')} variant="warning" />
                           ) : null}
                         </div>
                         <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                          {paper.published_at ? paper.published_at.slice(0, 10) : '—'}
+                          {formatDate(paper.published_at, locale)}
                         </span>
                       </div>
 
                       <h2 className="text-[15px] font-semibold text-slate-ink leading-snug">
-                        {paper.zh_title || paper.title}
+                        {resolvePaperTitle(paper)}
                       </h2>
 
-                      {paper.zh_summary || paper.abstract ? (
-                        <p className="text-[13px] text-slate-muted line-clamp-2">
-                          {paper.zh_summary || paper.abstract}
-                        </p>
+                      {summary ? (
+                        <p className="text-[13px] text-slate-muted line-clamp-2">{summary}</p>
                       ) : null}
 
                       {paper.aidd_subtopics.length > 0 ? (
@@ -423,31 +478,29 @@ export function AiddFrontierPage() {
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusBadge
-                          label={`评分 ${selectedPaper.aidd_score}`}
+                          label={t('aidd.scoreBadge', { score: selectedPaper.aidd_score })}
                           variant={getScoreVariant(selectedPaper.aidd_score)}
                         />
                         <StatusBadge
-                          label={selectedPaper.is_preprint ? '预印本' : '同行评审'}
+                          label={selectedPaper.is_preprint ? t('aidd.pubPreprint') : t('aidd.pubPeer')}
                           variant={selectedPaper.is_preprint ? 'neutral' : 'info'}
                         />
                         <StatusBadge label={selectedPaper.evidence_tier} variant="neutral" />
                       </div>
                       <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                        {selectedPaper.published_at
-                          ? selectedPaper.published_at.slice(0, 10)
-                          : '—'}
+                        {formatDate(selectedPaper.published_at, locale)}
                       </span>
                     </div>
                     <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">
-                      {selectedPaper.zh_title || selectedPaper.title}
+                      {resolvePaperTitle(selectedPaper)}
                     </h2>
-                    {selectedPaper.zh_title && selectedPaper.zh_title !== selectedPaper.title ? (
+                    {resolvePaperTitle(selectedPaper) !== selectedPaper.title ? (
                       <p className="text-[12px] text-slate-muted">{selectedPaper.title}</p>
                     ) : null}
                     <div className="text-[12px] text-slate-muted flex flex-col gap-0.5">
-                      <span>来源：{selectedPaper.source_name}</span>
+                      <span>{selectedPaper.source_name}</span>
                       {selectedPaper.authors ? (
-                        <span className="line-clamp-2">作者：{selectedPaper.authors}</span>
+                        <span className="line-clamp-2">{selectedPaper.authors}</span>
                       ) : null}
                       {selectedPaper.doi ? (
                         <span className="font-mono">DOI: {selectedPaper.doi}</span>
@@ -456,22 +509,17 @@ export function AiddFrontierPage() {
                   </header>
 
                   {selectedPaper.aidd_subtopics.length > 0 ? (
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-[12px] font-semibold text-deep-teal">覆盖子方向</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedPaper.aidd_subtopics.map((topic) => (
-                          <StatusBadge key={topic} label={getSubtopicLabel(topic)} variant="teal" />
-                        ))}
-                      </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedPaper.aidd_subtopics.map((topic) => (
+                        <StatusBadge key={topic} label={getSubtopicLabel(topic)} variant="teal" />
+                      ))}
                     </div>
                   ) : null}
 
                   <div className="flex flex-col gap-2">
-                    <span className="text-[13px] font-semibold text-deep-teal">摘要与研究要点</span>
+                    <span className="text-[13px] font-semibold text-deep-teal">{t('aidd.summaryHeading')}</span>
                     <p className="text-[13px] text-slate-ink leading-relaxed p-3 rounded bg-lab-canvas border border-hairline-border max-h-72 overflow-y-auto">
-                      {selectedPaper.abstract ||
-                        selectedPaper.zh_summary ||
-                        '暂无摘要详情，请点击下方原始论文链接查看全文。'}
+                      {resolvePaperSummary(selectedPaper) || t('aidd.noAbstract')}
                     </p>
                   </div>
 
@@ -483,7 +531,7 @@ export function AiddFrontierPage() {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-deep-teal text-on-deep-teal text-[13px] font-medium hover:opacity-90"
                       >
-                        <span>查看原始论文</span>
+                        <span>{t('common.viewOriginal')}</span>
                         <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                       </a>
                     ) : null}
@@ -491,20 +539,20 @@ export function AiddFrontierPage() {
                       to="/targets"
                       className="text-[13px] font-medium text-deep-teal hover:underline"
                     >
-                      靶点竞争格局 ↗
+                      {t('nav.targets')} ↗
                     </Link>
                     <Link
                       to="/radar"
                       className="text-[13px] font-medium text-slate-ink hover:text-deep-teal hover:underline"
                     >
-                      研发预警雷达 ↗
+                      {t('nav.radar')} ↗
                     </Link>
                   </div>
                 </>
               ) : (
                 <EmptyState
-                  title="未选中 AIDD 文献"
-                  description="点击左侧文献卡片查看摘要、子方向标签与原文出处。"
+                  title={t('aidd.unselectedTitle')}
+                  description={t('aidd.unselectedDesc')}
                 />
               )}
             </aside>
@@ -516,11 +564,11 @@ export function AiddFrontierPage() {
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
               <span className="text-[14px] font-semibold text-slate-ink">
-                AI 制药与 TechBio 产业动态（BD / 合作 / 管线进展）
+                {t('aidd.industry.title')}
               </span>
             </div>
             <Link to="/radar" className="text-[13px] font-medium text-deep-teal hover:underline">
-              前往完整雷达筛选 ↗
+              {t('dashboard.radarLink')}
             </Link>
           </div>
 
@@ -531,21 +579,19 @@ export function AiddFrontierPage() {
           ) : industryQuery.isError ? (
             <div className="bg-panel-white border border-hairline-border rounded-lg">
               <ErrorState
-                message={
-                  industryQuery.error instanceof Error
-                    ? industryQuery.error.message
-                    : 'AI 制药动态加载失败'
-                }
+                message={industryQuery.error instanceof Error ? industryQuery.error.message : t('common.errorTitle')}
                 onRetry={() => void industryQuery.refetch()}
               />
             </div>
           ) : industryEvents.length === 0 ? (
             <div className="bg-panel-white border border-hairline-border rounded-lg">
-              <EmptyState title="暂无 AI 制药产业信号" />
+              <EmptyState title={t('aidd.industry.emptyTitle')} description={t('aidd.industry.emptyDesc')} />
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {industryEvents.map((ev) => (
+              {industryEvents.map((ev) => {
+                const summary = resolveEventSummary(ev);
+                return (
                 <article
                   key={ev.id}
                   className="bg-panel-white border border-hairline-border rounded-lg p-4 flex flex-col gap-2"
@@ -553,25 +599,25 @@ export function AiddFrontierPage() {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <StatusBadge
-                        label={`${ev.event_type} · ${ev.severity}`}
+                        label={`${getEventTypeLabel(t, ev.event_type)} · ${ev.severity}`}
                         variant={getSeverityVariant(ev.severity)}
                       />
                       <StatusBadge label={ev.evidence_tier} variant="neutral" />
-                      {ev.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
+                      {ev.is_ai_pharma ? <StatusBadge label={t('common.aiPharma')} variant="teal" /> : null}
                       {ev.ai_tags.includes('ai_bd_deal') ? (
-                        <StatusBadge label="AI BD" variant="info" />
+                        <StatusBadge label={t('common.aiBd')} variant="info" />
                       ) : null}
                     </div>
                     <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                      {ev.event_date ?? ev.updated_at.slice(0, 10)}
+                      {formatDate(ev.event_date ?? ev.updated_at, locale)}
                     </span>
                   </div>
 
                   <h3 className="text-[15px] font-semibold text-slate-ink">
-                    {ev.zh_title || ev.title}
+                    {resolveEventTitle(ev)}
                   </h3>
-                  {ev.zh_summary ? (
-                    <p className="text-[13px] text-slate-muted line-clamp-3">{ev.zh_summary}</p>
+                  {summary ? (
+                    <p className="text-[13px] text-slate-muted line-clamp-3">{summary}</p>
                   ) : null}
 
                   <div className="flex flex-wrap items-center gap-3 pt-1 mt-auto">
@@ -580,7 +626,7 @@ export function AiddFrontierPage() {
                         to={`/drugs/${ev.drug_id}`}
                         className="text-[12px] font-medium text-deep-teal hover:underline"
                       >
-                        查看关联药物 ↗
+                        {t('aidd.industry.viewDrug', { id: ev.drug_id })}
                       </Link>
                     ) : null}
                     {ev.source_url ? (
@@ -590,13 +636,14 @@ export function AiddFrontierPage() {
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-[12px] font-medium text-slate-ink hover:text-deep-teal hover:underline"
                       >
-                        <span>原始出处</span>
+                        <span>{t('common.originalSource')}</span>
                         <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                       </a>
                     ) : null}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </main>
@@ -604,15 +651,15 @@ export function AiddFrontierPage() {
         <main className="flex-1 p-4 lg:p-6 flex flex-col gap-4">
           <div className="bg-panel-white border border-hairline-border rounded-lg px-4 py-3">
             <h2 className="text-[14px] font-semibold text-slate-ink">
-              开源基准、公共数据库与 AIDD 研究图谱导航
+              {t('aidd.resources.title')}
             </h2>
             <p className="text-[13px] text-slate-muted mt-0.5">
-              严选公开可访问的靶点证据库、机器学习基准与前沿研究综述资源，点击直达原始官方站点。
+              {t('aidd.resources.subtitle')}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {CURATED_RESOURCES.map((res) => (
+            {curatedResources.map((res) => (
               <article
                 key={res.name}
                 className="bg-panel-white border border-hairline-border rounded-lg p-4 flex flex-col gap-2.5"
@@ -631,7 +678,7 @@ export function AiddFrontierPage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[13px] font-medium text-deep-teal hover:underline"
                   >
-                    <span>访问官网</span>
+                    <span>{t('aidd.resources.visitSite')}</span>
                     <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                   </a>
                   {res.internalRoute ? (

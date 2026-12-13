@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Lock, LogOut, Rss, ShieldAlert, ShieldCheck, Upload, X } from 'lucide-react';
+import { CheckCircle2, Languages, Lock, LogOut, Rss, ShieldAlert, ShieldCheck, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
@@ -12,16 +13,21 @@ import {
   useAdminOverview,
   useBanIpMutation,
   useDataSources,
+  useDrugs,
   useImportArticleMutation,
   useImportRssMutation,
+  useRadarEvents,
   useReviewDrugMutation,
   useSecurityBlacklist,
   useSecurityEvents,
   useSecurityOverview,
   useUnbanIpMutation,
+  useUpdateDrugTranslationMutation,
+  useUpdateEventTranslationMutation,
 } from '../hooks/usePharmQueries';
 
 function AdminLoginCard({ configured }: { configured: boolean }) {
+  const { t } = useTranslation();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -34,14 +40,14 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
       await loginMutation.mutateAsync({ username: username.trim(), password });
       setPassword('');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : '登录失败，请检查账号或密码');
+      setErrorMessage(err instanceof Error ? err.message : t('admin.loginFailed'));
     }
   }
 
   return (
     <WorkbenchLayout
-      title="管理员身份验证"
-      subtitle="采集与复核台仅限管理员访问，请先登录"
+      title={t('admin.authTitle')}
+      subtitle={t('admin.authSubtitle')}
     >
       <main className="flex-1 flex items-center justify-center p-4 lg:p-8">
         <section className="w-full max-w-md bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
@@ -50,8 +56,8 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
               <Lock className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div>
-              <h2 className="text-[16px] leading-[22px] font-semibold text-slate-ink">管理员登录</h2>
-              <p className="text-[12px] text-slate-muted">仅授权管理员可进入采集与复核台</p>
+              <h2 className="text-[16px] leading-[22px] font-semibold text-slate-ink">{t('admin.loginHeading')}</h2>
+              <p className="text-[12px] text-slate-muted">{t('admin.loginSubheading')}</p>
             </div>
           </div>
 
@@ -61,7 +67,7 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
                 role="alert"
                 className="rounded border border-warning-30 bg-warning-95 px-3 py-2.5 text-[12px] text-slate-ink"
               >
-                服务端尚未配置管理员密码（环境变量 <code className="font-mono">SECURITY_ADMIN_PASSWORD</code>），当前禁止访问管理功能。
+                {t('admin.notConfigured')}
               </div>
             ) : null}
 
@@ -76,7 +82,7 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="admin-login-username" className="text-[13px] font-medium text-slate-ink">
-                管理员账号
+                {t('admin.username')}
               </label>
               <input
                 id="admin-login-username"
@@ -92,7 +98,7 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="admin-login-password" className="text-[13px] font-medium text-slate-ink">
-                管理员密码
+                {t('admin.password')}
               </label>
               <input
                 id="admin-login-password"
@@ -102,7 +108,7 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入管理员密码"
+                placeholder={t('admin.passwordPlaceholder')}
                 className="rounded border border-hairline-border bg-panel-white px-3 py-2 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
               />
             </div>
@@ -113,7 +119,7 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
               className="mt-1 inline-flex items-center justify-center gap-2 rounded bg-deep-teal px-4 py-2 text-[13px] font-medium text-on-deep-teal hover:bg-primary-40 disabled:opacity-50 transition-colors"
             >
               <ShieldCheck className="w-4 h-4" strokeWidth={1.5} />
-              <span>{loginMutation.isPending ? '正在验证...' : '登录采集与复核台'}</span>
+              <span>{loginMutation.isPending ? t('admin.verifying') : t('admin.submitLogin')}</span>
             </button>
           </form>
         </section>
@@ -123,13 +129,14 @@ function AdminLoginCard({ configured }: { configured: boolean }) {
 }
 
 export function AdminPage() {
+  const { t } = useTranslation();
   const adminAuthQuery = useAdminAuth();
 
   if (adminAuthQuery.isLoading) {
     return (
       <WorkbenchLayout
-        title="采集监控与人工复核台"
-        subtitle="正在验证管理员会话..."
+        title={t('admin.title')}
+        subtitle={t('admin.checkingSession')}
       >
         <main className="p-4 lg:p-6">
           <TableSkeleton rows={4} cols={4} />
@@ -147,11 +154,24 @@ export function AdminPage() {
 }
 
 function AdminConsoleContent({ username }: { username: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const logoutMutation = useAdminLogoutMutation();
-  const [activeTab, setActiveTab] = useState<'sources' | 'import' | 'queue' | 'security'>('sources');
+  const [activeTab, setActiveTab] = useState<'sources' | 'import' | 'queue' | 'translations' | 'security'>('sources');
   const [levelFilter, setLevelFilter] = useState<string>('');
   const [notice, setNotice] = useState<string>('');
+
+  const [drugTransQueryText, setDrugTransQueryText] = useState('');
+  const [selectedTransDrugId, setSelectedTransDrugId] = useState<number | null>(null);
+  const [editZhName, setEditZhName] = useState('');
+  const [editZhDesc, setEditZhDesc] = useState('');
+
+  const [eventTransQueryText, setEventTransQueryText] = useState('');
+  const [selectedTransEventId, setSelectedTransEventId] = useState<number | null>(null);
+  const [editEvZhTitle, setEditEvZhTitle] = useState('');
+  const [editEvZhSummary, setEditEvZhSummary] = useState('');
+  const [editEvEnTitle, setEditEvEnTitle] = useState('');
+  const [editEvEnSummary, setEditEvEnSummary] = useState('');
 
   const [banIpInput, setBanIpInput] = useState('');
   const [banDuration, setBanDuration] = useState<string>('3600');
@@ -184,6 +204,11 @@ function AdminConsoleContent({ username }: { username: string }) {
   const securityEventsQuery = useSecurityEvents({ limit: 50 });
   const banIpMutation = useBanIpMutation();
   const unbanIpMutation = useUnbanIpMutation();
+
+  const transDrugsQuery = useDrugs({ q: drugTransQueryText.trim() || undefined, limit: 15 });
+  const transEventsQuery = useRadarEvents({ q: eventTransQueryText.trim() || undefined, limit: 15 });
+  const updateDrugTransMutation = useUpdateDrugTranslationMutation();
+  const updateEventTransMutation = useUpdateEventTranslationMutation();
 
   const hasUnauthorizedError = [
     adminOverviewQuery.error,
@@ -311,14 +336,15 @@ function AdminConsoleContent({ username }: { username: string }) {
           </div>
         ) : null}
 
-        <div className="inline-flex items-center rounded-md border border-hairline-border bg-panel-white p-1 gap-1 self-start" role="tablist">
+        <div className="inline-flex flex-wrap items-center rounded-md border border-hairline-border bg-panel-white p-1 gap-1 self-start" role="tablist">
           {[
-            { id: 'sources' as const, label: `信源与同步流水 (${sources.length})` },
-            { id: 'import' as const, label: '人工投喂与 RSS 接入' },
-            { id: 'queue' as const, label: `待复核药物队列 (${pendingDrugs.length})` },
+            { id: 'sources' as const, label: `${t('admin.tabs.sources')} (${sources.length})` },
+            { id: 'import' as const, label: t('admin.tabs.import') },
+            { id: 'queue' as const, label: t('admin.tabs.queue', { count: pendingDrugs.length }) },
+            { id: 'translations' as const, label: t('admin.tabs.translations') },
             {
               id: 'security' as const,
-              label: `反爬与 IP 黑名单 (${securityOverviewQuery.data?.active_blacklist_count ?? 0})`,
+              label: t('admin.tabs.security', { count: securityOverviewQuery.data?.active_blacklist_count ?? 0 }),
             },
           ].map((tab) => (
             <button
@@ -441,7 +467,7 @@ function AdminConsoleContent({ username }: { username: string }) {
                     <tbody className="divide-y divide-hairline-border">
                       {sources.map((src) => (
                         <tr key={src.id} className="hover:bg-lab-canvas">
-                          <td className="px-4 py-2.5 text-[13px] font-medium text-slate-ink">{src.name}</td>
+                          <td className="px-4 py-2.5 text-[13px] font-medium text-slate-ink">{src.display_name || src.name}</td>
                           <td className="px-4 py-2.5 text-[13px] text-slate-muted">{src.tier}</td>
                           <td className="px-4 py-2.5 font-mono text-[13px] text-slate-ink">{src.collection_level}</td>
                           <td className="px-4 py-2.5 text-[13px] text-slate-muted">{src.source_kind}</td>
@@ -668,9 +694,9 @@ function AdminConsoleContent({ username }: { username: string }) {
                       <tr key={drug.id} className="hover:bg-lab-canvas">
                         <td className="px-4 py-2.5 font-mono text-[13px] text-slate-muted tabular-nums">#{drug.id}</td>
                         <td className="px-4 py-2.5">
-                          <Link to={`/drugs/${drug.id}`} className="text-[13px] font-medium text-deep-teal hover:underline">
-                            {drug.canonical_name}
-                          </Link>
+                            <Link to={`/drugs/${drug.id}`} className="text-[13px] font-medium text-deep-teal hover:underline">
+                              {drug.display_name || drug.canonical_name}
+                            </Link>
                         </td>
                         <td className="px-4 py-2.5 text-[13px]">{drug.modality}</td>
                         <td className="px-4 py-2.5 text-[13px]">{drug.highest_phase ?? '—'}</td>
@@ -701,6 +727,195 @@ function AdminConsoleContent({ username }: { username: string }) {
               </div>
             )}
           </section>
+        ) : null}
+
+        {/* TAB 3.5: Bilingual Translation Override */}
+        {activeTab === 'translations' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="bg-panel-white border border-hairline-border rounded-lg p-5 flex flex-col gap-4">
+              <div className="flex items-center gap-2 border-b border-hairline-border pb-3">
+                <Languages className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
+                <div>
+                  <h2 className="text-[15px] font-semibold text-slate-ink">{t('admin.translations.drugSection')}</h2>
+                  <p className="text-[12px] text-slate-muted">{t('admin.translations.subtitle')}</p>
+                </div>
+              </div>
+
+              <input
+                type="search"
+                value={drugTransQueryText}
+                onChange={(e) => setDrugTransQueryText(e.target.value)}
+                placeholder={t('admin.translations.drugSearchPlaceholder')}
+                className="rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              />
+
+              <select
+                value={selectedTransDrugId ?? ''}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value) || null;
+                  setSelectedTransDrugId(nextId);
+                  const found = transDrugsQuery.data?.items.find((d) => d.id === nextId);
+                  setEditZhName(found?.zh_name ?? '');
+                  setEditZhDesc('');
+                }}
+                className="rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              >
+                <option value="">{t('admin.translations.selectDrug')}</option>
+                {(transDrugsQuery.data?.items ?? []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    #{d.id} · {d.canonical_name} {d.zh_name ? `(${d.zh_name})` : ''}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.zhNameLabel')}</label>
+                <input
+                  type="text"
+                  value={editZhName}
+                  onChange={(e) => setEditZhName(e.target.value)}
+                  className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.zhDescLabel')}</label>
+                <textarea
+                  rows={3}
+                  value={editZhDesc}
+                  onChange={(e) => setEditZhDesc(e.target.value)}
+                  className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={!selectedTransDrugId || updateDrugTransMutation.isPending}
+                onClick={() => {
+                  if (!selectedTransDrugId) return;
+                  void updateDrugTransMutation
+                    .mutateAsync({
+                      drugId: selectedTransDrugId,
+                      payload: {
+                        zh_name: editZhName.trim() || null,
+                        zh_description: editZhDesc.trim() || null,
+                      },
+                    })
+                    .then(() => {
+                      setNotice(t('admin.translations.drugSaved', { id: selectedTransDrugId }));
+                    });
+                }}
+                className="self-start px-4 py-2 rounded bg-deep-teal text-on-deep-teal text-[13px] font-medium hover:bg-primary-40 disabled:opacity-50"
+              >
+                {t('admin.translations.saveDrug')}
+              </button>
+            </section>
+
+            <section className="bg-panel-white border border-hairline-border rounded-lg p-5 flex flex-col gap-4">
+              <div className="flex items-center gap-2 border-b border-hairline-border pb-3">
+                <Languages className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
+                <div>
+                  <h2 className="text-[15px] font-semibold text-slate-ink">{t('admin.translations.eventSection')}</h2>
+                  <p className="text-[12px] text-slate-muted">{t('admin.translations.subtitle')}</p>
+                </div>
+              </div>
+
+              <input
+                type="search"
+                value={eventTransQueryText}
+                onChange={(e) => setEventTransQueryText(e.target.value)}
+                placeholder={t('admin.translations.eventSearchPlaceholder')}
+                className="rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              />
+
+              <select
+                value={selectedTransEventId ?? ''}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value) || null;
+                  setSelectedTransEventId(nextId);
+                  const found = transEventsQuery.data?.items.find((ev) => ev.id === nextId);
+                  setEditEvZhTitle(found?.zh_title ?? '');
+                  setEditEvZhSummary(found?.zh_summary ?? '');
+                  setEditEvEnTitle(found?.en_title ?? '');
+                  setEditEvEnSummary(found?.en_summary ?? '');
+                }}
+                className="rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+              >
+                <option value="">{t('admin.translations.selectEvent')}</option>
+                {(transEventsQuery.data?.items ?? []).map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    #{ev.id} · {ev.display_title || ev.title}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.zhTitleLabel')}</label>
+                  <input
+                    type="text"
+                    value={editEvZhTitle}
+                    onChange={(e) => setEditEvZhTitle(e.target.value)}
+                    className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.enTitleLabel')}</label>
+                  <input
+                    type="text"
+                    value={editEvEnTitle}
+                    onChange={(e) => setEditEvEnTitle(e.target.value)}
+                    className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.zhSummaryLabel')}</label>
+                  <textarea
+                    rows={3}
+                    value={editEvZhSummary}
+                    onChange={(e) => setEditEvZhSummary(e.target.value)}
+                    className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[12px] font-medium text-slate-ink">{t('admin.translations.enSummaryLabel')}</label>
+                  <textarea
+                    rows={3}
+                    value={editEvEnSummary}
+                    onChange={(e) => setEditEvEnSummary(e.target.value)}
+                    className="rounded border border-hairline-border bg-panel-white px-3 py-1.5 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!selectedTransEventId || updateEventTransMutation.isPending}
+                onClick={() => {
+                  if (!selectedTransEventId) return;
+                  void updateEventTransMutation
+                    .mutateAsync({
+                      eventId: selectedTransEventId,
+                      payload: {
+                        zh_title: editEvZhTitle.trim() || null,
+                        zh_summary: editEvZhSummary.trim() || null,
+                        en_title: editEvEnTitle.trim() || null,
+                        en_summary: editEvEnSummary.trim() || null,
+                      },
+                    })
+                    .then(() => {
+                      setNotice(t('admin.translations.eventSaved', { id: selectedTransEventId }));
+                    });
+                }}
+                className="self-start px-4 py-2 rounded bg-deep-teal text-on-deep-teal text-[13px] font-medium hover:bg-primary-40 disabled:opacity-50"
+              >
+                {t('admin.translations.saveEvent')}
+              </button>
+            </section>
+          </div>
         ) : null}
 
         {/* TAB 4: Anti-Scraping & IP Blacklist */}

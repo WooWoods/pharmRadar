@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiSend } from '../api/client';
+import { useLocale } from '../i18n/localeContext';
 import {
   AdminAuthStatusResponseSchema,
   AdminOverviewResponseSchema,
@@ -19,6 +20,7 @@ import {
   IpUnbanResponseSchema,
   ManualArticleImportResponseSchema,
   RdEventListResponseSchema,
+  RdEventSummarySchema,
   RssImportResponseSchema,
   SecurityEventListResponseSchema,
   SecurityOverviewResponseSchema,
@@ -50,11 +52,15 @@ export function useChatStatus() {
 }
 
 export function useDashboardOverview() {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['dashboard-overview'],
+    queryKey: ['dashboard-overview', locale],
     queryFn: () => apiGet('/api/v1/dashboard/overview', DashboardOverviewResponseSchema),
   });
 }
+
+export type DrugScope = 'pipeline' | 'innovative' | 'all';
+export type DrugSortBy = 'activity' | 'latest_activity' | 'primary_trials' | 'total_trials' | 'phase';
 
 export interface DrugListParams {
   q?: string;
@@ -63,13 +69,16 @@ export interface DrugListParams {
   target?: string;
   reviewStatus?: string;
   aiPharmaOnly?: boolean;
+  scope?: DrugScope;
+  sortBy?: DrugSortBy;
   limit?: number;
   offset?: number;
 }
 
 export function useDrugs(params: DrugListParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['drugs', params],
+    queryKey: ['drugs', locale, params],
     queryFn: () =>
       apiGet('/api/v1/drugs', DrugListResponseSchema, {
         q: params.q,
@@ -78,6 +87,8 @@ export function useDrugs(params: DrugListParams = {}) {
         target: params.target,
         review_status: params.reviewStatus,
         ai_pharma_only: params.aiPharmaOnly ? true : undefined,
+        scope: params.scope,
+        sort_by: params.sortBy,
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
@@ -85,8 +96,9 @@ export function useDrugs(params: DrugListParams = {}) {
 }
 
 export function useDrugDetail(drugId: number | null) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['drug-detail', drugId],
+    queryKey: ['drug-detail', locale, drugId],
     queryFn: () => apiGet(`/api/v1/drugs/${drugId}`, DrugDetailSchema),
     enabled: drugId !== null && drugId > 0,
   });
@@ -102,8 +114,9 @@ export interface TrialListParams {
 }
 
 export function useTrials(params: TrialListParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['trials', params],
+    queryKey: ['trials', locale, params],
     queryFn: () =>
       apiGet('/api/v1/trials', TrialListResponseSchema, {
         q: params.q,
@@ -117,8 +130,9 @@ export function useTrials(params: TrialListParams = {}) {
 }
 
 export function useTrialDetail(nctId: string | null) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['trial-detail', nctId],
+    queryKey: ['trial-detail', locale, nctId],
     queryFn: () => apiGet(`/api/v1/trials/${nctId}`, TrialDetailSchema),
     enabled: Boolean(nctId),
   });
@@ -132,8 +146,9 @@ export interface ApprovalListParams {
 }
 
 export function useApprovals(params: ApprovalListParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['approvals', params],
+    queryKey: ['approvals', locale, params],
     queryFn: () =>
       apiGet('/api/v1/approvals', ApprovalListResponseSchema, {
         agency: params.agency,
@@ -158,8 +173,9 @@ export interface RadarEventsParams {
 }
 
 export function useRadarEvents(params: RadarEventsParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['radar-events', params],
+    queryKey: ['radar-events', locale, params],
     queryFn: () =>
       apiGet('/api/v1/intelligence/events', RdEventListResponseSchema, {
         event_type: params.riskOnly ? undefined : params.eventType,
@@ -185,8 +201,9 @@ export interface EvidenceListParams {
 }
 
 export function useEvidence(params: EvidenceListParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['evidence', params],
+    queryKey: ['evidence', locale, params],
     queryFn: () =>
       apiGet('/api/v1/evidence', EvidenceListResponseSchema, {
         q: params.q,
@@ -199,8 +216,9 @@ export function useEvidence(params: EvidenceListParams = {}) {
 }
 
 export function useClinicalResults(limit = 30) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['clinical-results', limit],
+    queryKey: ['clinical-results', locale, limit],
     queryFn: () => apiGet('/api/v1/evidence/clinical-results', ClinicalResultListResponseSchema, { limit }),
   });
 }
@@ -248,8 +266,9 @@ export interface DataSourcesParams {
 }
 
 export function useDataSources(params: DataSourcesParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['data-sources', params],
+    queryKey: ['data-sources', locale, params],
     enabled: params.enabled ?? true,
     queryFn: () =>
       apiGet('/api/v1/sources', DataSourceListResponseSchema, {
@@ -261,8 +280,9 @@ export function useDataSources(params: DataSourcesParams = {}) {
 }
 
 export function useAdminOverview(options: { enabled?: boolean } = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['admin-overview'],
+    queryKey: ['admin-overview', locale],
     enabled: options.enabled ?? true,
     queryFn: () => apiGet('/api/v1/admin/overview', AdminOverviewResponseSchema),
   });
@@ -319,8 +339,9 @@ export interface TargetListParams {
 }
 
 export function useTargets(params: TargetListParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['targets', params],
+    queryKey: ['targets', locale, params],
     queryFn: () =>
       apiGet('/api/v1/targets', TargetListResponseSchema, {
         q: params.q,
@@ -346,8 +367,9 @@ export interface AiddPapersParams {
 }
 
 export function useAiddPapers(params: AiddPapersParams = {}) {
+  const { locale } = useLocale();
   return useQuery({
-    queryKey: ['aidd-papers', params],
+    queryKey: ['aidd-papers', locale, params],
     queryFn: () =>
       apiGet('/api/v1/intelligence/aidd-papers', AiddPaperListResponseSchema, {
         q: params.q,
@@ -433,6 +455,43 @@ export function useUnbanIpMutation() {
       apiDelete(`/api/v1/admin/security/blacklist/${encodeURIComponent(ipAddress)}`, IpUnbanResponseSchema),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['security'] });
+    },
+  });
+}
+
+export interface DrugTranslationUpdatePayload {
+  zh_name?: string | null;
+  zh_description?: string | null;
+}
+
+export function useUpdateDrugTranslationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ drugId, payload }: { drugId: number; payload: DrugTranslationUpdatePayload }) =>
+      apiSend('PATCH', `/api/v1/admin/translations/drugs/${drugId}`, payload, DrugSummarySchema),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['drugs'] });
+      void queryClient.invalidateQueries({ queryKey: ['drug-detail'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] });
+    },
+  });
+}
+
+export interface EventTranslationUpdatePayload {
+  zh_title?: string | null;
+  zh_summary?: string | null;
+  en_title?: string | null;
+  en_summary?: string | null;
+}
+
+export function useUpdateEventTranslationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, payload }: { eventId: number; payload: EventTranslationUpdatePayload }) =>
+      apiSend('PATCH', `/api/v1/admin/translations/events/${eventId}`, payload, RdEventSummarySchema),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['radar-events'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-overview'] });
     },
   });
 }

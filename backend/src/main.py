@@ -13,12 +13,14 @@ from src.agent import router as agent_router
 from src.approvals import router as approvals_router
 from src.chat import router as chat_router
 from src.config import Environment, settings
-from src.database import DbDep, engine
+from src.database import DbDep, SessionFactory, engine
 from src.drugs import router as drugs_router
 from src.exceptions import register_exception_handlers
 from src.ingestion import router as ingestion_router
 from src.ingestion.config import ingestion_settings
 from src.intelligence import router as intelligence_router
+from src.intelligence.config import translation_settings
+from src.intelligence.translator import lazy_translation_queue
 from src.portal import api_router as portal_api_router
 from src.portal import router as portal_router
 from src.security import router as security_router
@@ -45,9 +47,15 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, Any]]:
         headers={"User-Agent": ingestion_settings.USER_AGENT},
     )
     state = AppState(http_client=http_client)
+    if translation_settings.is_ready:
+        lazy_translation_queue.start(
+            session_factory=SessionFactory,
+            http_client=http_client,
+        )
     try:
         yield {"app_state": state}
     finally:
+        await lazy_translation_queue.stop()
         await http_client.aclose()
         await engine.dispose()
 

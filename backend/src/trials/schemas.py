@@ -14,6 +14,7 @@ class TrialDrugOut(CustomModel):
     modality: str
     intervention_name: str | None = None
     arm_role: str | None = None
+    study_role: str | None = None
 
 
 class TrialChangelogOut(CustomModel):

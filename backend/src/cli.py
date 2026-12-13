@@ -12,7 +12,7 @@ import typer
 from src import orm  # noqa: F401  (registers every ORM table for the CLI process)
 from src.config import settings
 from src.database import SessionFactory, engine
-from src.drugs.normalizer import extract_entities_from_trials
+from src.drugs.normalizer import backfill_drug_and_trial_roles, extract_entities_from_trials
 from src.ingestion.aidd_papers import run_aidd_papers_sync
 from src.ingestion.chembl_uniprot import run_chembl_uniprot_enrichment
 from src.ingestion.clinicaltrials import run_clinical_trials_sync
@@ -60,9 +60,11 @@ app = typer.Typer(
 )
 sync_app = typer.Typer(help="Data source synchronization commands.")
 report_app = typer.Typer(help="Automated R&D intelligence report commands.")
+translate_app = typer.Typer(help="Bilingual translation backfill commands.")
 
 app.add_typer(sync_app, name="sync")
 app.add_typer(report_app, name="report")
+app.add_typer(translate_app, name="translate")
 
 DATE_FORMATS = ["%Y-%m-%d"]
 
@@ -195,7 +197,7 @@ def sync_extract_drugs(
     asyncio.run(_run_extract_drugs(limit))
 
 
-async def _run_chembl_uniprot(limit: int, force: bool) -> int:
+async def _run_chembl_uniprot(limit: int, force: bool, provider: str) -> int:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     async with _make_client() as client:
         try:
@@ -204,6 +206,7 @@ async def _run_chembl_uniprot(limit: int, force: bool) -> int:
                 client,
                 limit=limit,
                 force=force,
+                provider=provider,
                 progress=typer.echo,
             )
         finally:
@@ -213,13 +216,17 @@ async def _run_chembl_uniprot(limit: int, force: bool) -> int:
 
 @sync_app.command("chembl-uniprot")
 def sync_chembl_uniprot(
-    limit: Annotated[int, typer.Option("--limit", min=1, max=1000)] = 50,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=2000)] = 50,
     force: Annotated[
         bool, typer.Option("--force", help="Re-check already enriched drugs.")
     ] = False,
+    provider: Annotated[
+        str,
+        typer.Option("--provider", help="Enrichment provider: chembl | opentargets"),
+    ] = "chembl",
 ) -> None:
     """Enrich top oncology drugs with ChEMBL IDs, MoAs, and UniProt targets."""
-    raise typer.Exit(asyncio.run(_run_chembl_uniprot(limit, force)))
+    raise typer.Exit(asyncio.run(_run_chembl_uniprot(limit, force, provider)))
 
 
 async def _run_openfda(
@@ -1519,31 +1526,36 @@ def report_enrich_llm(
     asyncio.run(_run_enrich_llm(limit, force))
 
 
-async def _run_weekly_report(days: int, output_dir: Path) -> None:
+async def _run_weekly_report(days: int, output_dir: Path, lang: str = "zh") -> None:
+    from src.i18n import parse_locale
+
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     report_dt = utc_now().date()
+    resolved_locale = parse_locale(lang=lang)
     try:
         async with SessionFactory() as session:
             md_text, counts = await generate_weekly_report(
                 session,
                 days=days,
                 report_date=report_dt,
+                locale=resolved_locale,
             )
     finally:
         await engine.dispose()
     out_path = save_weekly_report(md_text, report_dt, output_dir=output_dir)
-    typer.echo(f"Weekly report saved to {out_path} (counts={counts})")
+    typer.echo(f"Weekly report ({resolved_locale}) saved to {out_path} (counts={counts})")
 
 
 @report_app.command("weekly")
 def report_weekly(
     days: Annotated[int, typer.Option("--days", min=1, max=365)] = 7,
+    lang: Annotated[str, typer.Option("--lang", help="Report language: zh or en.")] = "zh",
     output_dir: Annotated[
         Path, typer.Option("--output-dir", help="Directory to write the Markdown report.")
     ] = Path("data/reports"),
 ) -> None:
-    """Generate and save a Chinese Markdown oncology R&D weekly intelligence report."""
-    asyncio.run(_run_weekly_report(days, output_dir))
+    """Generate and save a bilingual Markdown oncology R&D weekly intelligence report."""
+    asyncio.run(_run_weekly_report(days, output_dir, lang))
 
 
 async def _run_reconcile_pipeline(
@@ -1594,6 +1606,191 @@ def report_reconcile_pipeline(
 ) -> None:
     """Reconcile a company pipeline snapshot against prior period and clinical trials DB."""
     asyncio.run(_run_reconcile_pipeline(file, previous, watchlist, output_dir))
+
+
+async def _run_translate_backfill(
+    *,
+    scope: str,
+    limit: int,
+    concurrency: int,
+    rate_limit: float,
+    dry_run: bool,
+) -> None:
+    from sqlalchemy import desc, select
+
+    from src.approvals.models import RegulatoryApproval
+    from src.drugs.models import Organization
+    from src.intelligence.config import translation_settings
+    from src.intelligence.models import EvidenceDoc, RdEvent
+    from src.intelligence.translator import (
+        MiniMaxTranslator,
+        TranslationJob,
+        has_cjk,
+        process_translation_job,
+    )
+    from src.trials.models import ClinicalTrial
+
+    if not dry_run and not translation_settings.is_ready:
+        typer.echo(
+            "Translation engine is not enabled/configured "
+            "(set TRANSLATION_ENABLED=true and TRANSLATION_API_KEY in .env)."
+        )
+        raise typer.Exit(code=1)
+
+    jobs: list[TranslationJob] = []
+    async with SessionFactory() as session:
+        if scope in ("all", "events"):
+            events = list(
+                (
+                    await session.execute(
+                        select(RdEvent)
+                        .where(
+                            (RdEvent.en_title.is_(None))
+                            | (RdEvent.en_title == "")
+                            | (RdEvent.zh_title.is_(None))
+                            | (RdEvent.zh_title == "")
+                        )
+                        .order_by(RdEvent.severity, desc(RdEvent.id))
+                        .limit(limit)
+                    )
+                ).scalars()
+            )
+            for ev in events:
+                if not (ev.en_title or "").strip():
+                    jobs.append(TranslationJob("rd_event", ev.id, "en"))
+                elif not (ev.zh_title or "").strip():
+                    jobs.append(TranslationJob("rd_event", ev.id, "zh"))
+        if scope in ("all", "evidence") and len(jobs) < limit:
+            docs = list(
+                (
+                    await session.execute(
+                        select(EvidenceDoc)
+                        .where(
+                            (EvidenceDoc.zh_title.is_(None))
+                            | (EvidenceDoc.zh_title == "")
+                            | (EvidenceDoc.en_title.is_(None))
+                            | (EvidenceDoc.en_title == "")
+                        )
+                        .order_by(desc(EvidenceDoc.published_at), desc(EvidenceDoc.id))
+                        .limit(limit - len(jobs))
+                    )
+                ).scalars()
+            )
+            for doc in docs:
+                target = "en" if has_cjk(doc.title) else "zh"
+                jobs.append(TranslationJob("evidence_doc", doc.id, target))
+        if scope in ("all", "trials") and len(jobs) < limit:
+            trials = list(
+                (
+                    await session.execute(
+                        select(ClinicalTrial)
+                        .where(
+                            (ClinicalTrial.zh_brief_title.is_(None))
+                            | (ClinicalTrial.zh_brief_title == "")
+                        )
+                        .order_by(
+                            desc(ClinicalTrial.phase == "PHASE3"),
+                            desc(ClinicalTrial.last_update_posted_date),
+                        )
+                        .limit(limit - len(jobs))
+                    )
+                ).scalars()
+            )
+            for tr in trials:
+                jobs.append(TranslationJob("clinical_trial", tr.id, "zh"))
+        if scope in ("all", "approvals") and len(jobs) < limit:
+            apps = list(
+                (
+                    await session.execute(
+                        select(RegulatoryApproval)
+                        .where(
+                            RegulatoryApproval.indication_summary.is_not(None),
+                            (RegulatoryApproval.zh_indication_summary.is_(None))
+                            | (RegulatoryApproval.zh_indication_summary == ""),
+                        )
+                        .limit(limit - len(jobs))
+                    )
+                ).scalars()
+            )
+            for app_row in apps:
+                jobs.append(TranslationJob("regulatory_approval", app_row.id, "zh"))
+        if scope in ("all", "orgs") and len(jobs) < limit:
+            orgs = list(
+                (
+                    await session.execute(
+                        select(Organization)
+                        .where((Organization.zh_name.is_(None)) | (Organization.zh_name == ""))
+                        .limit(limit - len(jobs))
+                    )
+                ).scalars()
+            )
+            for org in orgs:
+                jobs.append(TranslationJob("organization", org.id, "zh"))
+
+    if dry_run:
+        typer.echo(f"Dry run: {len(jobs)} pending translation jobs for scope={scope}")
+        await engine.dispose()
+        return
+
+    sem = asyncio.Semaphore(max(1, concurrency))
+    translator = MiniMaxTranslator()
+    completed = 0
+    delay = 1.0 / max(rate_limit, 0.1)
+
+    async with _make_client() as client:
+        async def _worker(job: TranslationJob) -> None:
+            nonlocal completed
+            async with sem:
+                async with SessionFactory() as session:
+                    ok = await process_translation_job(session, client, translator, job)
+                    if ok:
+                        completed += 1
+                await asyncio.sleep(delay)
+
+        await asyncio.gather(*(_worker(job) for job in jobs))
+    await engine.dispose()
+    typer.echo(f"Translation backfill complete: {completed}/{len(jobs)} updated.")
+
+
+@translate_app.command("backfill")
+def translate_backfill(
+    scope: Annotated[
+        str,
+        typer.Option("--scope", help="all|events|evidence|trials|approvals|orgs"),
+    ] = "all",
+    limit: Annotated[int, typer.Option("--limit", min=1, max=10000)] = 100,
+    concurrency: Annotated[int, typer.Option("--concurrency", min=1, max=16)] = 4,
+    rate_limit: Annotated[float, typer.Option("--rate-limit", min=0.2, max=50.0)] = 4.0,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+) -> None:
+    """Resumable, rate-limited bilingual backfill using MiniMax."""
+    asyncio.run(
+        _run_translate_backfill(
+            scope=scope,
+            limit=limit,
+            concurrency=concurrency,
+            rate_limit=rate_limit,
+            dry_run=dry_run,
+        )
+    )
+
+
+async def _run_backfill_drug_roles() -> None:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with SessionFactory() as session:
+        stats = await backfill_drug_and_trial_roles(session)
+    await engine.dispose()
+    typer.echo(
+        f"Role backfill complete: drugs_updated={stats.drugs_updated}, "
+        f"trial_drugs_updated={stats.trial_drugs_updated}, "
+        f"drug_roles={stats.drug_role_counts}, study_roles={stats.study_role_counts}"
+    )
+
+
+@app.command("backfill-drug-roles")
+def backfill_drug_roles() -> None:
+    """Classify Drug.drug_role and TrialDrug.study_role across existing records."""
+    asyncio.run(_run_backfill_drug_roles())
 
 
 if __name__ == "__main__":

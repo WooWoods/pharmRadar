@@ -2,6 +2,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from src.i18n import DEFAULT_LOCALE, Locale
 from src.models import CustomModel
 
 MAX_AGENT_MESSAGE_CHARS = 4000
@@ -21,6 +22,7 @@ class AgentRunRequest(CustomModel):
     """Request payload for one agent run."""
 
     messages: list[AgentMessage] = Field(min_length=1, max_length=MAX_AGENT_HISTORY)
+    locale: Locale = DEFAULT_LOCALE
 
 
 class AgentStatusResponse(CustomModel):

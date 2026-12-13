@@ -88,10 +88,15 @@ export const DrugSummarySchema = z.object({
   fda_unii: z.string().nullable().optional(),
   pubchem_cid: z.string().nullable().optional(),
   review_status: z.string(),
+  drug_role: z.string().default('INNOVATIVE'),
   is_ai_pharma: z.boolean().default(false),
   ai_tags: z.array(z.string()).default([]),
   updated_at: z.string(),
   trial_count: z.number().default(0),
+  primary_trial_count: z.number().default(0),
+  recent_trial_count: z.number().default(0),
+  recent_event_count: z.number().default(0),
+  latest_activity_date: z.string().nullable().optional(),
   targets: z.array(z.string()).default([]),
 });
 export type DrugSummary = z.infer<typeof DrugSummarySchema>;
@@ -124,6 +129,7 @@ export const TrialDrugOutSchema = z.object({
   modality: z.string(),
   intervention_name: z.string().nullable().optional(),
   arm_role: z.string().nullable().optional(),
+  study_role: z.string().nullable().optional(),
 });
 export type TrialDrugOut = z.infer<typeof TrialDrugOutSchema>;
 

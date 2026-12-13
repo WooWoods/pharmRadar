@@ -1,5 +1,6 @@
 import { ArrowUpRight, Download, FileDown, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
@@ -11,11 +12,31 @@ import {
   TableSkeleton,
 } from '../components/ui/AsyncState';
 import { getPhaseVariant } from '../components/ui/statusVariants';
-import { useDrugDetail, useDrugs } from '../hooks/usePharmQueries';
+import { type DrugScope, type DrugSortBy, useDrugDetail, useDrugs } from '../hooks/usePharmQueries';
+import { formatNumber, getModalityLabel, getPhaseLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 
 const PAGE_SIZE = 60;
+const VALID_SCOPES: readonly DrugScope[] = ['pipeline', 'innovative', 'all'];
+const VALID_SORTS: readonly DrugSortBy[] = ['activity', 'latest_activity', 'primary_trials', 'total_trials', 'phase'];
+
+function resolveInitialScope(params: URLSearchParams): DrugScope {
+  const raw = params.get('scope') as DrugScope | null;
+  if (raw && VALID_SCOPES.includes(raw)) return raw;
+  const phase = params.get('phase');
+  if (phase === 'APPROVED' || phase === 'PHASE4') return 'innovative';
+  return 'pipeline';
+}
+
+function resolveInitialSort(params: URLSearchParams): DrugSortBy {
+  const raw = params.get('sort_by') as DrugSortBy | null;
+  if (raw && VALID_SORTS.includes(raw)) return raw;
+  return 'activity';
+}
 
 export function DrugsPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [searchParams] = useSearchParams();
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -24,6 +45,8 @@ export function DrugsPage() {
   const [modalityFilter, setModalityFilter] = useState(searchParams.get('modality') ?? '');
   const [targetFilter, setTargetFilter] = useState(searchParams.get('target') ?? '');
   const [aiPharmaOnly, setAiPharmaOnly] = useState(searchParams.get('ai_pharma_only') === 'true');
+  const [scope, setScope] = useState<DrugScope>(() => resolveInitialScope(searchParams));
+  const [sortBy, setSortBy] = useState<DrugSortBy>(() => resolveInitialSort(searchParams));
   const [density, setDensity] = useState<'compact' | 'standard'>('compact');
   const [offset, setOffset] = useState(0);
   const [selectedDrugId, setSelectedDrugId] = useState<number | null>(null);
@@ -34,6 +57,16 @@ export function DrugsPage() {
     if (searchParams.get('phase')) setPhaseFilter(searchParams.get('phase') ?? '');
     if (searchParams.get('ai_pharma_only')) {
       setAiPharmaOnly(searchParams.get('ai_pharma_only') === 'true');
+    }
+    if (searchParams.get('scope')) {
+      const nextScope = searchParams.get('scope') as DrugScope;
+      if (VALID_SCOPES.includes(nextScope)) setScope(nextScope);
+    } else if (searchParams.get('phase') === 'APPROVED' || searchParams.get('phase') === 'PHASE4') {
+      setScope('innovative');
+    }
+    if (searchParams.get('sort_by')) {
+      const nextSort = searchParams.get('sort_by') as DrugSortBy;
+      if (VALID_SORTS.includes(nextSort)) setSortBy(nextSort);
     }
   }, [searchParams]);
 
@@ -51,7 +84,7 @@ export function DrugsPage() {
 
   useEffect(() => {
     setOffset(0);
-  }, [debouncedQuery, modalityFilter, phaseFilter, targetFilter, aiPharmaOnly]);
+  }, [debouncedQuery, modalityFilter, phaseFilter, targetFilter, aiPharmaOnly, scope, sortBy]);
 
   const drugsQuery = useDrugs({
     q: debouncedQuery || undefined,
@@ -59,6 +92,8 @@ export function DrugsPage() {
     phase: phaseFilter || undefined,
     target: targetFilter.trim() || undefined,
     aiPharmaOnly,
+    scope,
+    sortBy,
     limit: PAGE_SIZE,
     offset,
   });
@@ -75,15 +110,18 @@ export function DrugsPage() {
     phase: phaseFilter || undefined,
     target: targetFilter.trim() || undefined,
     ai_pharma_only: aiPharmaOnly ? true : undefined,
+    scope,
+    sort_by: sortBy,
+    lang: locale,
   });
 
   return (
     <WorkbenchLayout
-      title="抗癌药物与管线资料库"
-      subtitle="支持研发代号、通用名与靶点全文检索"
+      title={t('drugs.title')}
+      subtitle={t('drugs.subtitle')}
       actions={
         <div className="flex items-center gap-2">
-          <div className="hidden md:inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="表格密度">
+          <div className="hidden md:inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('drugs.densityAria')}>
             <button
               type="button"
               onClick={() => setDensity('compact')}
@@ -91,7 +129,7 @@ export function DrugsPage() {
                 density === 'compact' ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
               }`}
             >
-              紧凑 36px
+              {t('drugs.compact')}
             </button>
             <button
               type="button"
@@ -100,7 +138,7 @@ export function DrugsPage() {
                 density === 'standard' ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
               }`}
             >
-              标准 44px
+              {t('drugs.standard')}
             </button>
           </div>
           <a
@@ -109,20 +147,68 @@ export function DrugsPage() {
             className="inline-flex items-center gap-1.5 bg-panel-white text-slate-ink px-3 py-1.5 rounded border border-hairline-border text-[13px] font-medium hover:bg-neutral-95 transition-colors duration-150 ease-out"
           >
             <Download className="w-4 h-4 text-slate-muted" strokeWidth={1.5} />
-            <span>导出 Excel</span>
+            <span>{t('common.exportExcel')}</span>
           </a>
         </div>
       }
     >
       {/* Faceted Filter Bar */}
-      <div className="bg-panel-white border-b border-hairline-border px-4 lg:px-6 py-3 flex flex-wrap items-center gap-3">
+      <div className="bg-panel-white border-b border-hairline-border px-4 lg:px-6 py-3 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5"
+            role="group"
+            aria-label={t('drugs.scopeAria')}
+          >
+            {VALID_SCOPES.map((sc) => (
+              <button
+                key={sc}
+                type="button"
+                aria-pressed={scope === sc}
+                onClick={() => setScope(sc)}
+                className={`px-3 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
+                  scope === sc
+                    ? 'bg-deep-teal text-on-deep-teal'
+                    : 'text-slate-muted hover:text-slate-ink'
+                }`}
+              >
+                {t(`drugs.scopes.${sc}`)}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3 ml-auto">
+            <select
+              id="drugs-sort-by"
+              name="sort_by"
+              aria-label={t('drugs.sortAria')}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as DrugSortBy)}
+              className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[12px] font-medium text-slate-ink focus:border-deep-teal focus:outline-none"
+            >
+              {VALID_SORTS.map((s) => (
+                <option key={s} value={s}>
+                  {t(`drugs.sorts.${s}`)}
+                </option>
+              ))}
+            </select>
+            <span className="text-[12px] text-slate-muted tabular-nums">
+              {t('drugs.countSummary', {
+                shown: formatNumber(items.length, locale),
+                total: formatNumber(drugsQuery.data?.total ?? 0, locale),
+              })}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="w-4 h-4 text-slate-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
             id="drugs-search"
             name="drugs_search"
             type="search"
-            aria-label="检索药物代号、通用名或别名"
+            aria-label={t('drugs.searchAria')}
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -130,7 +216,7 @@ export function DrugsPage() {
               setIsComposing(false);
               setDebouncedQuery(e.currentTarget.value.trim());
             }}
-            placeholder="检索药物代号（DS-8201）、通用名或别名..."
+            placeholder={t('drugs.searchPlaceholder')}
             className="w-full pl-9 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
           />
         </div>
@@ -139,47 +225,53 @@ export function DrugsPage() {
           id="drugs-target-filter"
           name="target_filter"
           type="text"
-          aria-label="HGNC 靶点符号筛选"
+          aria-label={t('drugs.targetAria')}
           value={targetFilter}
           onChange={(e) => setTargetFilter(e.target.value)}
-          placeholder="靶点符号 (如 ERBB2)"
+          placeholder={t('drugs.targetPlaceholder')}
           className="w-40 rounded border border-hairline-border bg-lab-canvas px-3 py-1.5 text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
         />
 
         <select
           id="drugs-phase-filter"
           name="phase_filter"
-          aria-label="最高阶段筛选"
+          aria-label={t('drugs.phaseAria')}
           value={phaseFilter}
-          onChange={(e) => setPhaseFilter(e.target.value)}
+          onChange={(e) => {
+            const nextPhase = e.target.value;
+            setPhaseFilter(nextPhase);
+            if ((nextPhase === 'APPROVED' || nextPhase === 'PHASE4') && scope === 'pipeline') {
+              setScope('innovative');
+            }
+          }}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部临床阶段</option>
-          <option value="APPROVED">Approved (已获批)</option>
-          <option value="PHASE3">Phase III</option>
-          <option value="PHASE2">Phase II</option>
-          <option value="PHASE1">Phase I</option>
-          <option value="PRECLINICAL">Preclinical</option>
+          <option value="">{t('drugs.allPhases')}</option>
+          <option value="APPROVED">{t('enums.phase.APPROVED')}</option>
+          <option value="PHASE3">{t('enums.phase.PHASE3')}</option>
+          <option value="PHASE2">{t('enums.phase.PHASE2')}</option>
+          <option value="PHASE1">{t('enums.phase.PHASE1')}</option>
+          <option value="PRECLINICAL">{t('enums.phase.PRECLINICAL')}</option>
         </select>
 
         <select
           id="drugs-modality-filter"
           name="modality_filter"
-          aria-label="药物模态筛选"
+          aria-label={t('drugs.modalityAria')}
           value={modalityFilter}
           onChange={(e) => setModalityFilter(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部药物模态</option>
-          <option value="SMALL_MOLECULE">小分子靶向 (SMALL_MOLECULE)</option>
-          <option value="MONOCLONAL_ANTIBODY">单克隆抗体 (MONOCLONAL_ANTIBODY)</option>
-          <option value="BISPECIFIC">双抗 / 多抗 (BISPECIFIC)</option>
-          <option value="ADC">偶联药物 (ADC)</option>
-          <option value="PROTAC">蛋白降解剂 (PROTAC)</option>
-          <option value="CELL_THERAPY">细胞治疗 (CELL_THERAPY)</option>
-          <option value="VACCINE">肿瘤疫苗 (VACCINE)</option>
-          <option value="NUCLEIC_ACID">核酸药物 (NUCLEIC_ACID)</option>
-          <option value="OTHER">其他 (OTHER)</option>
+          <option value="">{t('drugs.allModalities')}</option>
+          <option value="SMALL_MOLECULE">{t('enums.modality.SMALL_MOLECULE')} (SMALL_MOLECULE)</option>
+          <option value="MONOCLONAL_ANTIBODY">{t('enums.modality.MONOCLONAL_ANTIBODY')} (MONOCLONAL_ANTIBODY)</option>
+          <option value="BISPECIFIC">{t('enums.modality.BISPECIFIC')} (BISPECIFIC)</option>
+          <option value="ADC">{t('enums.modality.ADC')}</option>
+          <option value="PROTAC">{t('enums.modality.PROTAC')} (PROTAC)</option>
+          <option value="CELL_THERAPY">{t('enums.modality.CELL_THERAPY')} (CELL_THERAPY)</option>
+          <option value="VACCINE">{t('enums.modality.VACCINE')} (VACCINE)</option>
+          <option value="NUCLEIC_ACID">{t('enums.modality.NUCLEIC_ACID')} (NUCLEIC_ACID)</option>
+          <option value="OTHER">{t('enums.modality.OTHER')} (OTHER)</option>
         </select>
 
         <button
@@ -192,12 +284,9 @@ export function DrugsPage() {
               : 'bg-lab-canvas text-slate-ink border-hairline-border hover:border-deep-teal'
           }`}
         >
-          仅 AI 制药
+          {t('common.aiPharmaOnly')}
         </button>
-
-        <span className="text-[12px] text-slate-muted tabular-nums ml-auto">
-          显示 {items.length} / {drugsQuery.data?.total ?? 0} 条管线
-        </span>
+        </div>
       </div>
 
       {/* Split Workspace */}
@@ -205,7 +294,7 @@ export function DrugsPage() {
         <main className="flex-1 min-w-0 p-4 lg:p-6">
           <section className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             {drugsQuery.isLoading ? (
-              <TableSkeleton rows={8} cols={5} />
+              <TableSkeleton rows={8} cols={6} />
             ) : drugsQuery.isError ? (
               <ErrorState
                 message={drugsQuery.error.message}
@@ -213,23 +302,29 @@ export function DrugsPage() {
                 onRetry={() => void drugsQuery.refetch()}
               />
             ) : items.length === 0 ? (
-              <EmptyState title="未找到匹配抗癌药物" />
+              <EmptyState title={t('drugs.emptyTitle')} />
             ) : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-lab-canvas border-b border-hairline-border">
                       <tr>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">标准名称 / INN</th>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">药物模态</th>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">作用靶点</th>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">最高阶段</th>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">试验数</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('drugs.columns.name')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('drugs.columns.modality')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('drugs.columns.targets')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('drugs.columns.phase')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('drugs.columns.recentActivity')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">{t('drugs.columns.trials')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-hairline-border">
                       {items.map((drug) => {
                         const active = activeDrugId === drug.id;
+                        const primaryName = drug.display_name || (locale === 'zh' ? drug.zh_name || drug.canonical_name : drug.canonical_name);
+                        const secondaryName =
+                          primaryName !== drug.canonical_name
+                            ? drug.canonical_name
+                            : drug.inn_name;
                         return (
                           <tr
                             key={drug.id}
@@ -240,25 +335,60 @@ export function DrugsPage() {
                           >
                             <td className={`px-3 ${rowPad}`}>
                               <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                <span className="text-[13px] font-medium text-slate-ink">{drug.canonical_name}</span>
-                                {drug.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
+                                <span className="text-[13px] font-medium text-slate-ink">{primaryName}</span>
+                                {drug.is_ai_pharma ? <StatusBadge label={t('common.aiPharma')} variant="teal" /> : null}
+                                {drug.drug_role && drug.drug_role !== 'INNOVATIVE' ? (
+                                  <StatusBadge
+                                    label={t(`drugs.roles.${drug.drug_role}`)}
+                                    variant="neutral"
+                                  />
+                                ) : null}
                               </div>
-                              {drug.inn_name ? (
-                                <div className="text-[12px] text-slate-muted whitespace-nowrap">{drug.inn_name}</div>
+                              {secondaryName ? (
+                                <div className="text-[12px] text-slate-muted whitespace-nowrap">{secondaryName}</div>
                               ) : null}
                             </td>
-                            <td className={`px-3 ${rowPad} text-[13px] text-slate-ink whitespace-nowrap`}>{drug.modality}</td>
+                            <td className={`px-3 ${rowPad} text-[13px] text-slate-ink whitespace-nowrap`}>
+                              {getModalityLabel(t, drug.modality)}
+                            </td>
                             <td className={`px-3 ${rowPad} text-[13px] text-slate-muted whitespace-nowrap`}>
                               {drug.targets.length > 0 ? drug.targets.join(', ') : '—'}
                             </td>
                             <td className={`px-3 ${rowPad} whitespace-nowrap`}>
                               <StatusBadge
-                                label={drug.highest_phase ?? '未知'}
+                                label={getPhaseLabel(t, drug.highest_phase)}
                                 variant={getPhaseVariant(drug.highest_phase)}
                               />
                             </td>
+                            <td className={`px-3 ${rowPad} whitespace-nowrap`}>
+                              {drug.recent_event_count > 0 || drug.latest_activity_date ? (
+                                <div className="flex flex-col">
+                                  {drug.recent_event_count > 0 ? (
+                                    <span className="text-[12px] font-medium text-deep-teal">
+                                      {t('drugs.recentEventsBadge', {
+                                        count: formatNumber(drug.recent_event_count, locale),
+                                      })}
+                                    </span>
+                                  ) : null}
+                                  {drug.latest_activity_date ? (
+                                    <span className="font-mono text-[11px] text-slate-muted tabular-nums">
+                                      {drug.latest_activity_date}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <span className="text-[12px] text-slate-muted">—</span>
+                              )}
+                            </td>
                             <td className={`px-3 ${rowPad} text-right font-mono text-[13px] text-slate-ink tabular-nums whitespace-nowrap`}>
-                              {drug.trial_count}
+                              <div>{formatNumber(drug.primary_trial_count, locale)}</div>
+                              {drug.trial_count > drug.primary_trial_count ? (
+                                <div className="text-[11px] text-slate-muted font-sans">
+                                  {t('drugs.totalTrialsCaption', {
+                                    count: formatNumber(drug.trial_count, locale),
+                                  })}
+                                </div>
+                              ) : null}
                             </td>
                           </tr>
                         );
@@ -281,7 +411,7 @@ export function DrugsPage() {
         {/* Right Slide-Over Detail Drawer */}
         <aside className="w-full xl:w-[390px] shrink-0 bg-panel-white border-t xl:border-t-0 xl:border-l border-hairline-border flex flex-col justify-between">
           {activeDrugId === null ? (
-            <EmptyState title="未选中药物" description="点击左侧管线行即可查看跨实体详情。" />
+            <EmptyState title={t('drugs.drawer.unselectedTitle')} description={t('drugs.drawer.unselectedDesc')} />
           ) : detailQuery.isLoading ? (
             <TableSkeleton rows={6} cols={2} />
           ) : detailQuery.isError ? (
@@ -293,26 +423,26 @@ export function DrugsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2 mb-1.5">
                       <StatusBadge
-                        label={detailQuery.data.highest_phase ?? '未知阶段'}
+                        label={getPhaseLabel(t, detailQuery.data.highest_phase)}
                         variant={getPhaseVariant(detailQuery.data.highest_phase)}
                       />
-                      {detailQuery.data.is_ai_pharma ? <StatusBadge label="AI 制药" variant="teal" /> : null}
+                      {detailQuery.data.is_ai_pharma ? <StatusBadge label={t('common.aiPharma')} variant="teal" /> : null}
                       {detailQuery.data.chembl_id ? (
                         <span className="font-mono text-[12px] text-slate-muted">{detailQuery.data.chembl_id}</span>
                       ) : null}
                     </div>
                     <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">
-                      {detailQuery.data.canonical_name}
+                      {detailQuery.data.display_name || detailQuery.data.canonical_name}
                     </h2>
                     <p className="text-[13px] text-slate-muted mt-0.5">
-                      {detailQuery.data.modality}
+                      {getModalityLabel(t, detailQuery.data.modality)}
                       {detailQuery.data.inn_name ? ` · ${detailQuery.data.inn_name}` : ''}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedDrugId(null)}
-                    aria-label="重置选中"
+                    aria-label={t('drugs.drawer.resetAria')}
                     className="w-8 h-8 rounded border border-hairline-border flex items-center justify-center text-slate-muted hover:text-slate-ink"
                   >
                     <X className="w-4 h-4" strokeWidth={1.5} />
@@ -321,10 +451,10 @@ export function DrugsPage() {
 
                 <section className="flex flex-col gap-2">
                   <h3 className="text-[13px] font-semibold text-slate-ink">
-                    作用靶点 ({detailQuery.data.targets.length})
+                    {t('drugs.drawer.targets', { count: detailQuery.data.targets.length })}
                   </h3>
                   {detailQuery.data.targets.length === 0 ? (
-                    <p className="text-[13px] text-slate-muted">暂无关联靶点</p>
+                    <p className="text-[13px] text-slate-muted">{t('drugs.drawer.noTargets')}</p>
                   ) : (
                     <div className="border border-hairline-border rounded-lg divide-y divide-hairline-border bg-lab-canvas">
                       {detailQuery.data.targets.map((tgt) => (
@@ -344,10 +474,10 @@ export function DrugsPage() {
 
                 <section className="flex flex-col gap-2">
                   <h3 className="text-[13px] font-semibold text-slate-ink">
-                    监管获批记录 ({detailQuery.data.approvals.length})
+                    {t('drugs.drawer.approvals', { count: detailQuery.data.approvals.length })}
                   </h3>
                   {detailQuery.data.approvals.length === 0 ? (
-                    <p className="text-[13px] text-slate-muted">暂无监管获批记录</p>
+                    <p className="text-[13px] text-slate-muted">{t('drugs.drawer.noApprovals')}</p>
                   ) : (
                     <ul className="border border-hairline-border rounded-lg divide-y divide-hairline-border">
                       {detailQuery.data.approvals.slice(0, 4).map((app, idx) => (
@@ -356,7 +486,9 @@ export function DrugsPage() {
                             <span className="font-semibold text-slate-ink">{app.agency} · {app.application_number}</span>
                             <span className="font-mono text-[12px] text-slate-muted tabular-nums">{app.approval_date ?? '—'}</span>
                           </div>
-                          <div className="text-[12px] text-slate-muted mt-0.5">{app.brand_name ?? app.approval_type ?? '—'}</div>
+                          <div className="text-[12px] text-slate-muted mt-0.5">
+                            {app.brand_name || app.approval_type || '—'}
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -365,10 +497,10 @@ export function DrugsPage() {
 
                 <section className="flex flex-col gap-2">
                   <h3 className="text-[13px] font-semibold text-slate-ink">
-                    关联临床试验 ({detailQuery.data.trials.length})
+                    {t('drugs.drawer.trials', { count: detailQuery.data.trials.length })}
                   </h3>
                   {detailQuery.data.trials.length === 0 ? (
-                    <p className="text-[13px] text-slate-muted">暂无关联临床试验</p>
+                    <p className="text-[13px] text-slate-muted">{t('drugs.drawer.noTrials')}</p>
                   ) : (
                     <ul className="border border-hairline-border rounded-lg divide-y divide-hairline-border">
                       {detailQuery.data.trials.slice(0, 4).map((tr) => (
@@ -379,7 +511,9 @@ export function DrugsPage() {
                             </Link>
                             <span className="text-[12px] text-slate-muted">{tr.phase ?? '—'}</span>
                           </div>
-                          <p className="text-[12px] text-slate-ink line-clamp-2 mt-0.5">{tr.brief_title}</p>
+                          <p className="text-[12px] text-slate-ink line-clamp-2 mt-0.5">
+                            {tr.display_title || tr.brief_title}
+                          </p>
                         </li>
                       ))}
                     </ul>
@@ -389,18 +523,18 @@ export function DrugsPage() {
 
               <div className="p-4 border-t border-hairline-border bg-lab-canvas flex items-center gap-2">
                 <a
-                  href={`/api/v1/drugs/${detailQuery.data.id}/export.md`}
+                  href={`/api/v1/drugs/${detailQuery.data.id}/export.md?lang=${locale}`}
                   download
                   className="flex-1 inline-flex items-center justify-center gap-1.5 bg-panel-white text-slate-ink px-3 py-2 rounded border border-hairline-border text-[13px] font-medium hover:bg-neutral-95 transition-colors duration-150 ease-out"
                 >
                   <FileDown className="w-4 h-4 text-slate-muted" strokeWidth={1.5} />
-                  <span>导出档案</span>
+                  <span>{t('drugs.drawer.exportProfile')}</span>
                 </a>
                 <Link
                   to={`/drugs/${detailQuery.data.id}`}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-2 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
                 >
-                  <span>全景详情</span>
+                  <span>{t('drugs.drawer.fullProfile')}</span>
                   <ArrowUpRight className="w-4 h-4" strokeWidth={1.5} />
                 </Link>
               </div>

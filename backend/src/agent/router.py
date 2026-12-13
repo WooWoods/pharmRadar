@@ -13,6 +13,7 @@ from src.agent.tools import max_rows
 from src.chat import service as chat_service
 from src.database import DbDep
 from src.exceptions import AppException, BadRequestException
+from src.i18n import Locale, LocaleDep
 from src.intelligence.config import intelligence_settings
 from src.portal.router import HttpClientDep
 
@@ -26,7 +27,11 @@ def _sse_event(payload: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-async def _to_sse_stream(events: AsyncIterator[dict[str, Any]]) -> AsyncIterator[bytes]:
+async def _to_sse_stream(
+    events: AsyncIterator[dict[str, Any]],
+    *,
+    locale: Locale = "zh",
+) -> AsyncIterator[bytes]:
     """Wrap agent events as SSE frames; errors after the headers are sent become events."""
     try:
         async for event in events:
@@ -38,7 +43,7 @@ async def _to_sse_stream(events: AsyncIterator[dict[str, Any]]) -> AsyncIterator
             {
                 "error": {
                     "code": "LLM_UPSTREAM_ERROR",
-                    "message": chat_service.connection_error_message(exc),
+                    "message": chat_service.connection_error_message(exc, locale=locale),
                 }
             }
         )
@@ -74,6 +79,7 @@ async def agent_run_endpoint(
     payload: AgentRunRequest,
     client: HttpClientDep,
     db: DbDep,
+    request_locale: LocaleDep,
 ) -> StreamingResponse:
     if payload.messages[-1].role != "user":
         raise BadRequestException(
@@ -86,9 +92,15 @@ async def agent_run_endpoint(
             error_code="LLM_NOT_CONFIGURED",
         )
 
+    effective_locale = (
+        payload.locale if "locale" in payload.model_fields_set else request_locale
+    )
     messages = [{"role": message.role, "content": message.content} for message in payload.messages]
     return StreamingResponse(
-        _to_sse_stream(agent_service.run_agent(client, db, messages=messages)),
+        _to_sse_stream(
+            agent_service.run_agent(client, db, messages=messages, locale=effective_locale),
+            locale=effective_locale,
+        ),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

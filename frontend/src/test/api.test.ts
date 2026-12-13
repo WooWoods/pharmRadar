@@ -40,7 +40,9 @@ describe('API client and Zod schemas', () => {
     expect(data.items[0].canonical_name).toBe('DS-8201');
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/drugs?q=DS-8201',
-      expect.objectContaining({ headers: { Accept: 'application/json' } }),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Accept: 'application/json', 'Accept-Language': 'zh' }),
+      }),
     );
     vi.unstubAllGlobals();
   });

@@ -70,6 +70,7 @@ describe('runAgent', () => {
     expect(url).toBe('/api/v1/agent/run');
     expect(JSON.parse(String(init.body))).toEqual({
       messages: [{ role: 'user', content: '整理药品数据' }],
+      locale: 'zh',
     });
     expect(events.map((event) => Object.keys(event)[0])).toEqual([
       'step',
