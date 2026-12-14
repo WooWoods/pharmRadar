@@ -19,9 +19,11 @@ from src.ingestion.clinicaltrials import run_clinical_trials_sync
 from src.ingestion.cninfo import run_cninfo_sync
 from src.ingestion.config import ingestion_settings
 from src.ingestion.constants import SyncStatus
+from src.ingestion.ctgov_descriptions import run_ctgov_description_backfill
 from src.ingestion.ema import run_ema_sync
 from src.ingestion.hkexnews import run_hkexnews_sync
 from src.ingestion.importer import sync_rss_feed
+from src.ingestion.ncit import run_ncit_enrichment
 from src.ingestion.openfda import run_openfda_sync
 from src.ingestion.opentargets import run_opentargets_sync
 from src.ingestion.orange_book import run_orange_book_sync
@@ -40,6 +42,7 @@ from src.ingestion.rss_feeds import (
 )
 from src.ingestion.sec_edgar import run_sec_edgar_sync
 from src.ingestion.seeder import seed_sources_from_excel
+from src.ingestion.target_backfill import run_target_backfill
 from src.ingestion.ttd import run_ttd_import
 from src.ingestion.who_ictrp import (
     DEFAULT_CHUNK_DAYS,
@@ -1791,6 +1794,198 @@ async def _run_backfill_drug_roles() -> None:
 def backfill_drug_roles() -> None:
     """Classify Drug.drug_role and TrialDrug.study_role across existing records."""
     asyncio.run(_run_backfill_drug_roles())
+
+
+async def _run_backfill_targets(
+    *,
+    modalities: list[str] | None,
+    limit: int | None,
+    use_llm: bool,
+    dry_run: bool,
+) -> None:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        await run_target_backfill(
+            SessionFactory,
+            modalities=modalities,
+            limit=limit,
+            use_llm=use_llm,
+            dry_run=dry_run,
+            progress=typer.echo,
+        )
+    finally:
+        await engine.dispose()
+
+
+@app.command("backfill-targets")
+def backfill_targets(
+    modalities: Annotated[
+        str | None,
+        typer.Option(
+            "--modalities",
+            help=(
+                "Comma-separated modalities filter, e.g. "
+                "MONOCLONAL_ANTIBODY,BISPECIFIC,ADC,CELL_THERAPY"
+            ),
+        ),
+    ] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1)] = None,
+    use_llm: Annotated[
+        bool,
+        typer.Option(
+            "--use-llm",
+            help="Use configured OpenAI-compatible LLM for unresolved drugs.",
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Preview target matches without writing to the database."),
+    ] = False,
+) -> None:
+    """Backfill missing molecular targets from name norms, curated biologics, and trial titles."""
+    parsed_modalities = (
+        [m.strip().upper() for m in modalities.split(",") if m.strip()]
+        if modalities
+        else None
+    )
+    asyncio.run(
+        _run_backfill_targets(
+            modalities=parsed_modalities,
+            limit=limit,
+            use_llm=use_llm,
+            dry_run=dry_run,
+        )
+    )
+
+
+async def _run_sync_ctgov_descriptions(
+    *,
+    modalities: list[str] | None,
+    limit: int,
+    batch_size: int,
+    delay: float,
+    run_backfill: bool,
+) -> None:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    async with _make_client() as client:
+        try:
+            await run_ctgov_description_backfill(
+                SessionFactory,
+                client,
+                modalities=modalities,
+                limit=limit,
+                batch_size=batch_size,
+                delay=delay,
+                progress=typer.echo,
+            )
+            if run_backfill:
+                await run_target_backfill(
+                    SessionFactory,
+                    modalities=modalities,
+                    progress=typer.echo,
+                )
+        finally:
+            await engine.dispose()
+
+
+@sync_app.command("ctgov-descriptions")
+def sync_ctgov_descriptions(
+    modalities: Annotated[
+        str | None,
+        typer.Option("--modalities", help="Comma-separated modality filter."),
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=5000)] = 200,
+    batch_size: Annotated[int, typer.Option("--batch-size", min=1, max=50)] = 25,
+    delay: Annotated[float, typer.Option("--delay", min=0.0)] = 0.3,
+    run_backfill: Annotated[
+        bool,
+        typer.Option("--run-backfill", help="Run backfill-targets right after fetching."),
+    ] = False,
+) -> None:
+    """Batch-fetch BriefSummary and intervention descriptions from ClinicalTrials.gov v2."""
+    parsed_modalities = (
+        [m.strip().upper() for m in modalities.split(",") if m.strip()]
+        if modalities
+        else None
+    )
+    asyncio.run(
+        _run_sync_ctgov_descriptions(
+            modalities=parsed_modalities,
+            limit=limit,
+            batch_size=batch_size,
+            delay=delay,
+            run_backfill=run_backfill,
+        )
+    )
+
+
+async def _run_sync_ncit(
+    *,
+    file: Path | None,
+    modalities: list[str] | None,
+    limit: int | None,
+    delay: float,
+    dry_run: bool,
+) -> None:
+    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if file is not None:
+        try:
+            await run_ncit_enrichment(
+                SessionFactory,
+                file_path=file,
+                modalities=modalities,
+                limit=limit,
+                dry_run=dry_run,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+        return
+
+    async with _make_client() as client:
+        try:
+            await run_ncit_enrichment(
+                SessionFactory,
+                client,
+                modalities=modalities,
+                limit=limit,
+                delay=delay,
+                dry_run=dry_run,
+                progress=typer.echo,
+            )
+        finally:
+            await engine.dispose()
+
+
+@sync_app.command("ncit")
+def sync_ncit(
+    file: Annotated[
+        Path | None,
+        typer.Option("--file", help="Path to offline NCI Thesaurus Thesaurus.txt flat file."),
+    ] = None,
+    modalities: Annotated[
+        str | None,
+        typer.Option("--modalities", help="Comma-separated modality filter."),
+    ] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1)] = None,
+    delay: Annotated[float, typer.Option("--delay", min=0.0)] = 0.25,
+    dry_run: Annotated[bool, typer.Option("--dry-run")] = False,
+) -> None:
+    """Enrich missing-target drugs from NCI Thesaurus (offline Thesaurus.txt or EVS API)."""
+    parsed_modalities = (
+        [m.strip().upper() for m in modalities.split(",") if m.strip()]
+        if modalities
+        else None
+    )
+    asyncio.run(
+        _run_sync_ncit(
+            file=file,
+            modalities=parsed_modalities,
+            limit=limit,
+            delay=delay,
+            dry_run=dry_run,
+        )
+    )
 
 
 if __name__ == "__main__":

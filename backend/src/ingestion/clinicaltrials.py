@@ -120,6 +120,7 @@ def parse_study(study: dict[str, Any]) -> trial_service.TrialRecord | None:
                     if lbl in arm_type_by_label
                 }
             ),
+            **({"description": item["description"]} if item.get("description") else {}),
         }
         for item in arms_module.get("interventions", [])
     ]
