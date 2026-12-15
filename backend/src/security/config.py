@@ -34,6 +34,12 @@ class SecuritySettings(BaseSettings):
     HONEYPOT_ENABLED: bool = True
 
     ADMIN_TOKEN: str = ""
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = ""
+    ADMIN_SESSION_SECRET: str = ""
+    ADMIN_SESSION_TTL_SECONDS: int = 86400
+    ADMIN_COOKIE_NAME: str = "pharmradar_admin_session"
+    ADMIN_COOKIE_SECURE: bool | None = None
 
     def trusted_proxies_set(self) -> set[str]:
         """Return normalized trusted proxy IP strings."""

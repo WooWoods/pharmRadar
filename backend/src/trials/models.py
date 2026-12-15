@@ -31,6 +31,7 @@ class ClinicalTrial(TimestampMixin, Base):
         nullable=False,
     )
     brief_title: Mapped[str] = mapped_column(Text, nullable=False)
+    zh_brief_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     official_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     study_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     phase: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
@@ -52,6 +53,7 @@ class ClinicalTrial(TimestampMixin, Base):
     primary_outcomes_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     snapshot_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     raw_payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    extra_meta: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
     changelogs: Mapped[list["TrialChangelog"]] = relationship(
         back_populates="clinical_trial",
@@ -77,6 +79,7 @@ class TrialDrug(Base):
     drug_id: Mapped[int] = mapped_column(ForeignKey("drug.id", ondelete="CASCADE"), index=True)
     intervention_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     arm_role: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    study_role: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,

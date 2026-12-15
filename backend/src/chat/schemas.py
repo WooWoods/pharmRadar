@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator
 
+from src.i18n import DEFAULT_LOCALE, Locale
 from src.models import CustomModel
 
 ChatRole = Literal["system", "user", "assistant"]
@@ -75,6 +76,7 @@ class ChatStreamRequest(CustomModel):
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=60)
     temperature: float = Field(default=0.6, ge=0.0, le=2.0)
+    locale: Locale = DEFAULT_LOCALE
 
 
 class ChatStatusResponse(CustomModel):

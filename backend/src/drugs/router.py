@@ -4,10 +4,11 @@ from fastapi import APIRouter, Query, status
 
 from src.database import DbDep
 from src.drugs import service as drug_service
-from src.drugs.constants import ReviewStatus
+from src.drugs.constants import DrugScope, DrugSortBy, ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.drugs.schemas import DrugDetail, DrugListResponse, DrugSummary, TargetListResponse
 from src.exceptions import ErrorResponse
+from src.i18n import LocaleDep, pick_required_text
 from src.portal import service as portal_service
 
 router = APIRouter(prefix="/api/v1/drugs", tags=["drugs"])
@@ -21,12 +22,15 @@ targets_router = APIRouter(prefix="/api/v1/targets", tags=["targets"])
 )
 async def list_drugs_endpoint(
     db: DbDep,
+    locale: LocaleDep,
     q: Annotated[str | None, Query(max_length=128, description="Full-text search query")] = None,
     modality: Annotated[str | None, Query(max_length=64)] = None,
     phase: Annotated[str | None, Query(max_length=64)] = None,
     target: Annotated[str | None, Query(max_length=64)] = None,
     review_status: Annotated[ReviewStatus | None, Query()] = None,
     ai_pharma_only: Annotated[bool, Query()] = False,
+    scope: Annotated[DrugScope | None, Query()] = None,
+    sort_by: Annotated[DrugSortBy, Query()] = DrugSortBy.ACTIVITY,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DrugListResponse:
@@ -38,13 +42,25 @@ async def list_drugs_endpoint(
         target_symbol=target,
         review_status=review_status.value if review_status else None,
         ai_pharma_only=ai_pharma_only,
+        scope=scope.value if scope else None,
+        sort_by=sort_by.value,
         limit=limit,
         offset=offset,
     )
     items = [
         DrugSummary.model_validate(row["drug"]).model_copy(
             update={
+                "display_name": pick_required_text(
+                    locale,
+                    zh=row["drug"].zh_name,
+                    en=row["drug"].canonical_name,
+                    fallback=row["drug"].canonical_name,
+                ),
                 "trial_count": row["trial_count"],
+                "primary_trial_count": row["primary_trial_count"],
+                "recent_trial_count": row["recent_trial_count"],
+                "recent_event_count": row["recent_event_count"],
+                "latest_activity_date": row["latest_activity_date"],
                 "targets": row["targets"],
                 "is_ai_pharma": row["is_ai_pharma"],
                 "ai_tags": row["ai_tags"],
@@ -63,8 +79,12 @@ async def list_drugs_endpoint(
         status.HTTP_404_NOT_FOUND: {"model": ErrorResponse, "description": "Drug not found"},
     },
 )
-async def get_drug_detail_endpoint(drug: ValidDrugDep, db: DbDep) -> DrugDetail:
-    return await drug_service.get_drug_profile(db, drug)
+async def get_drug_detail_endpoint(
+    drug: ValidDrugDep,
+    db: DbDep,
+    locale: LocaleDep,
+) -> DrugDetail:
+    return await drug_service.get_drug_profile(db, drug, locale=locale)
 
 
 @targets_router.get(

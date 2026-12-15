@@ -1,6 +1,8 @@
-import { Bot, Eraser, Paperclip, Send, Settings2, Square, Table2, X } from 'lucide-react';
+import { Bot, Eraser, PanelRightClose, Paperclip, Send, Settings2, Square, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useChatStatus } from '../../hooks/usePharmQueries';
+import { useLocale } from '../../i18n/localeContext';
 import { AgentStreamError, runAgent } from '../agent/agentApi';
 import { useAgentWorkspace } from '../agent/workspaceContext';
 import type { AgentMessage, AgentRunRecord, AgentStopReason } from '../agent/types';
@@ -258,7 +260,9 @@ function isTouchDevice(): boolean {
   return 'ontouchstart' in document.documentElement || navigator.maxTouchPoints > 0;
 }
 
-export function ChatPanel({ onClose }: { onClose?: () => void }) {
+export function ChatPanel({ onClose, onCollapse }: { onClose?: () => void; onCollapse?: () => void }) {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [messages, setMessages] = useState<ChatMessage[]>(loadMessages);
   const [systemRole, setSystemRole] = useState<string>(loadSystemRole);
   const [temperature, setTemperature] = useState<number>(loadTemperature);
@@ -357,6 +361,7 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
       if (agentMode) {
         await runAgent({
           messages: toAgentMessages(history),
+          locale,
           signal: controller.signal,
           onEvent: (event) => {
             if ('step' in event) {
@@ -396,6 +401,7 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
         await streamChat({
           messages: toRequestMessages(history, systemRole, MAX_HISTORY_MESSAGES),
           temperature,
+          locale,
           signal: controller.signal,
           onDelta: appendDelta,
         });
@@ -608,6 +614,16 @@ export function ChatPanel({ onClose }: { onClose?: () => void }) {
               className="w-8 h-8 rounded border border-hairline-border flex items-center justify-center text-slate-muted hover:text-slate-ink hover:bg-neutral-95 transition-colors duration-150 ease-out"
             >
               <X className="w-4 h-4" strokeWidth={1.5} />
+            </button>
+          ) : onCollapse ? (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label={t('chat.collapseAria')}
+              title={t('chat.collapseAria')}
+              className="w-8 h-8 rounded border border-hairline-border flex items-center justify-center text-slate-muted hover:text-slate-ink hover:bg-neutral-95 transition-colors duration-150 ease-out"
+            >
+              <PanelRightClose className="w-4 h-4" strokeWidth={1.5} />
             </button>
           ) : null}
         </div>

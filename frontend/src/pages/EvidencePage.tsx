@@ -1,12 +1,17 @@
 import { ExternalLink, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { useClinicalResults, useEvidence } from '../hooks/usePharmQueries';
+import { formatDate, formatNumber, getDocTypeLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 import type { EvidenceDocOut } from '../types/api';
 
 export function EvidencePage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [isComposing, setIsComposing] = useState(false);
@@ -35,10 +40,16 @@ export function EvidencePage() {
   const selectedDoc: EvidenceDocOut | null =
     docs.find((d) => d.id === selectedDocId) ?? docs[0] ?? null;
 
+  const resolveTitle = (doc: EvidenceDocOut) =>
+    doc.display_title || (locale === 'zh' ? doc.zh_title || doc.title : doc.en_title || doc.title);
+
+  const resolveSummary = (doc: EvidenceDocOut) =>
+    doc.display_summary || (locale === 'zh' ? doc.zh_summary : doc.en_summary) || null;
+
   return (
     <WorkbenchLayout
-      title="医学证据研判与结构化终点"
-      subtitle="全文检索 PubMed 文献、预印本与企业披露，对照临床终点读出"
+      title={t('evidence.title')}
+      subtitle={t('evidence.subtitle')}
     >
       {/* Filter Strip */}
       <div className="bg-panel-white border-b border-hairline-border px-4 lg:px-6 py-3 flex flex-wrap items-center gap-3">
@@ -48,7 +59,7 @@ export function EvidencePage() {
             id="evidence-search"
             name="evidence_search"
             type="search"
-            aria-label="全文检索文献标题、摘要或药物代号"
+            aria-label={t('evidence.searchAria')}
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -56,7 +67,7 @@ export function EvidencePage() {
               setIsComposing(false);
               setDebouncedQ(e.currentTarget.value.trim());
             }}
-            placeholder="全文检索文献标题、摘要或药物代号..."
+            placeholder={t('evidence.searchPlaceholder')}
             className="w-full pl-9 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
           />
         </div>
@@ -64,27 +75,27 @@ export function EvidencePage() {
         <select
           id="evidence-doc-type"
           name="doc_type"
-          aria-label="文档类型筛选"
+          aria-label={t('evidence.docTypeAria')}
           value={docType}
           onChange={(e) => setDocType(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部文档类型</option>
-          <option value="PUBMED">PubMed 文献</option>
-          <option value="PREPRINT">预印本 (PREPRINT)</option>
-          <option value="SEC_FILING">SEC 披露 (SEC_FILING)</option>
-          <option value="HKEX_FILING">港交所公告 (HKEX_FILING)</option>
-          <option value="CONFERENCE">学术会议 (CONFERENCE)</option>
-          <option value="WECHAT_NEWS">行业快讯 (WECHAT_NEWS)</option>
-          <option value="REGULATORY">监管文件 (REGULATORY)</option>
-          <option value="PATENT">专利文献 (PATENT)</option>
+          <option value="">{t('evidence.allDocTypes')}</option>
+          <option value="PUBMED">{t('enums.docType.PUBMED')}</option>
+          <option value="PREPRINT">{t('enums.docType.PREPRINT')} (PREPRINT)</option>
+          <option value="SEC_FILING">{t('enums.docType.SEC_FILING')} (SEC_FILING)</option>
+          <option value="HKEX_FILING">{t('enums.docType.HKEX_FILING')} (HKEX_FILING)</option>
+          <option value="CONFERENCE">{t('enums.docType.CONFERENCE')} (CONFERENCE)</option>
+          <option value="WECHAT_NEWS">{t('enums.docType.WECHAT_NEWS')} (WECHAT_NEWS)</option>
+          <option value="REGULATORY">{t('enums.docType.REGULATORY')} (REGULATORY)</option>
+          <option value="PATENT">{t('enums.docType.PATENT')} (PATENT)</option>
         </select>
 
-        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="预印本筛选">
+        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('evidence.preprintAria')}>
           {[
-            { id: 'ALL' as const, label: '全部' },
-            { id: 'EXCLUDE' as const, label: '正式发表' },
-            { id: 'ONLY' as const, label: '仅预印本' },
+            { id: 'ALL' as const, label: t('common.all') },
+            { id: 'EXCLUDE' as const, label: t('evidence.peerPublished') },
+            { id: 'ONLY' as const, label: t('evidence.preprintOnly') },
           ].map((opt) => (
             <button
               key={opt.id}
@@ -102,7 +113,7 @@ export function EvidencePage() {
         </div>
 
         <span className="text-[12px] text-slate-muted tabular-nums ml-auto">
-          匹配 {evidenceQuery.data?.total ?? 0} 篇证据文档
+          {t('evidence.matchedCount', { count: formatNumber(evidenceQuery.data?.total ?? 0, locale) })}
         </span>
       </div>
 
@@ -112,8 +123,8 @@ export function EvidencePage() {
         <section className="xl:col-span-6 p-4 lg:p-6 flex flex-col gap-5 border-b xl:border-b-0 xl:border-r border-hairline-border bg-lab-canvas">
           <div className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-slate-ink">医学文献与多源披露列表</h2>
-              <span className="text-[12px] text-slate-muted">点击条目右侧查看原文摘要</span>
+              <h2 className="text-[14px] font-semibold text-slate-ink">{t('evidence.listTitle')}</h2>
+              <span className="text-[12px] text-slate-muted">{t('evidence.listHint')}</span>
             </div>
 
             {evidenceQuery.isLoading ? (
@@ -121,7 +132,7 @@ export function EvidencePage() {
             ) : evidenceQuery.isError ? (
               <ErrorState message={evidenceQuery.error.message} onRetry={() => void evidenceQuery.refetch()} />
             ) : docs.length === 0 ? (
-              <EmptyState title="暂无匹配证据文档" />
+              <EmptyState title={t('evidence.emptyTitle')} />
             ) : (
               <ul className="divide-y divide-hairline-border max-h-[380px] overflow-y-auto">
                 {docs.map((doc) => {
@@ -137,7 +148,7 @@ export function EvidencePage() {
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <div className="flex items-center gap-2">
                           <StatusBadge label={doc.evidence_tier} variant="teal" />
-                          {doc.is_preprint ? <StatusBadge label="预印本" variant="warning" /> : null}
+                          {doc.is_preprint ? <StatusBadge label={t('common.preprint')} variant="warning" /> : null}
                           <span className="text-[12px] text-slate-muted">{doc.source_name}</span>
                         </div>
                         <span className="font-mono text-[12px] text-slate-muted tabular-nums">
@@ -145,7 +156,7 @@ export function EvidencePage() {
                         </span>
                       </div>
                       <p className="text-[13px] font-medium text-slate-ink line-clamp-2">
-                        {doc.zh_title || doc.title}
+                        {resolveTitle(doc)}
                       </p>
                     </li>
                   );
@@ -156,7 +167,7 @@ export function EvidencePage() {
 
           <div className="bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
             <div className="px-4 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-slate-ink">结构化临床终点对照表</h2>
+              <h2 className="text-[14px] font-semibold text-slate-ink">{t('evidence.endpointsTitle')}</h2>
               <span className="font-mono text-[12px] text-slate-muted">tabular-nums</span>
             </div>
 
@@ -165,16 +176,16 @@ export function EvidencePage() {
             ) : resultsQuery.isError ? (
               <ErrorState message={resultsQuery.error.message} onRetry={() => void resultsQuery.refetch()} />
             ) : !resultsQuery.data || resultsQuery.data.items.length === 0 ? (
-              <EmptyState title="暂无结构化终点读出" />
+              <EmptyState title={t('evidence.noEndpoints')} />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-lab-canvas border-b border-hairline-border">
                     <tr>
-                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted">NCT 编号</th>
-                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted">终点类型</th>
-                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted text-right">读出值</th>
-                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted text-right">HR / P 值</th>
+                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted">{t('evidence.endpointsColumns.nct')}</th>
+                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted">{t('evidence.endpointsColumns.type')}</th>
+                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted text-right">{t('evidence.endpointsColumns.value')}</th>
+                      <th scope="col" className="px-3 py-2 text-[12px] font-medium text-slate-muted text-right">{t('evidence.endpointsColumns.hrP')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline-border">
@@ -207,7 +218,7 @@ export function EvidencePage() {
         {/* Right: Document Detail & Provenance */}
         <section className="xl:col-span-6 p-4 lg:p-6 flex flex-col gap-4 bg-panel-white">
           <div className="flex items-center justify-between border-b border-hairline-border pb-3">
-            <h2 className="text-[14px] font-semibold text-slate-ink">证据原文与中文研判摘要</h2>
+            <h2 className="text-[14px] font-semibold text-slate-ink">{t('evidence.detailTitle')}</h2>
             {selectedDoc?.url ? (
               <a
                 href={selectedDoc.url}
@@ -215,7 +226,7 @@ export function EvidencePage() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-[13px] font-medium text-deep-teal hover:underline"
               >
-                <span>查看原文</span>
+                <span>{t('common.viewOriginal')}</span>
                 <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
               </a>
             ) : null}
@@ -225,41 +236,41 @@ export function EvidencePage() {
             <article className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge label={selectedDoc.evidence_tier} variant="teal" />
-                <StatusBadge label={selectedDoc.doc_type} variant="neutral" />
-                {selectedDoc.is_preprint ? <StatusBadge label="预印本" variant="warning" /> : null}
+                <StatusBadge label={getDocTypeLabel(t, selectedDoc.doc_type)} variant="neutral" />
+                {selectedDoc.is_preprint ? <StatusBadge label={t('common.preprint')} variant="warning" /> : null}
                 <span className="font-mono text-[12px] text-slate-muted">{selectedDoc.external_id}</span>
                 {selectedDoc.published_at ? (
                   <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                    {selectedDoc.published_at.slice(0, 10)}
+                    {formatDate(selectedDoc.published_at, locale)}
                   </span>
                 ) : null}
               </div>
 
               <div>
                 <h3 className="text-[16px] leading-[24px] font-semibold text-slate-ink">
-                  {selectedDoc.zh_title || selectedDoc.title}
+                  {resolveTitle(selectedDoc)}
                 </h3>
-                {selectedDoc.zh_title ? (
+                {resolveTitle(selectedDoc) !== selectedDoc.title ? (
                   <p className="text-[13px] text-slate-muted mt-1">{selectedDoc.title}</p>
                 ) : null}
               </div>
 
-              {selectedDoc.zh_summary ? (
+              {resolveSummary(selectedDoc) ? (
                 <div className="p-4 rounded bg-light-primary-container border border-primary-90 flex flex-col gap-1">
-                  <span className="text-[12px] font-semibold text-light-on-primary-container">中文核心要点</span>
-                  <p className="text-[13px] text-primary-20 leading-relaxed">{selectedDoc.zh_summary}</p>
+                  <span className="text-[12px] font-semibold text-light-on-primary-container">{t('evidence.summaryLabel')}</span>
+                  <p className="text-[13px] text-primary-20 leading-relaxed">{resolveSummary(selectedDoc)}</p>
                 </div>
               ) : null}
 
               <div className="p-4 rounded bg-lab-canvas border border-hairline-border flex flex-col gap-1.5">
-                <span className="text-[12px] font-semibold text-slate-muted">原始摘要 / 摘录</span>
+                <span className="text-[12px] font-semibold text-slate-muted">{t('evidence.abstractLabel')}</span>
                 <p className="text-[13px] text-slate-ink leading-relaxed whitespace-pre-line">
-                  {selectedDoc.abstract || '暂无原文摘要内容。'}
+                  {selectedDoc.abstract || t('evidence.noAbstract')}
                 </p>
               </div>
             </article>
           ) : (
-            <EmptyState title="未选中证据文档" description="点击左侧文献或披露记录即可在此查看全文摘要。" />
+            <EmptyState title={t('evidence.unselectedTitle')} description={t('evidence.unselectedDesc')} />
           )}
         </section>
       </div>

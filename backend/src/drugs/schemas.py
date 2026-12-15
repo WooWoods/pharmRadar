@@ -3,6 +3,7 @@ from typing import Any
 
 from pydantic import Field
 
+from src.drugs.constants import DrugRole
 from src.models import CustomModel
 
 
@@ -31,6 +32,8 @@ class DrugTrialLinkOut(CustomModel):
 
     nct_id: str
     brief_title: str
+    zh_brief_title: str | None = None
+    display_title: str | None = None
     phase: str | None = None
     overall_status: str | None = None
     has_results: bool
@@ -57,6 +60,9 @@ class LinkedEvidenceOut(CustomModel):
     source_name: str
     external_id: str
     title: str
+    en_title: str | None = None
+    zh_title: str | None = None
+    display_title: str | None = None
     published_at: datetime | None = None
     url: str | None = None
     evidence_tier: str
@@ -69,16 +75,23 @@ class DrugSummary(CustomModel):
     id: int
     canonical_name: str
     inn_name: str | None = None
+    zh_name: str | None = None
+    display_name: str | None = None
     modality: str
     highest_phase: str | None = None
     chembl_id: str | None = None
     fda_unii: str | None = None
     pubchem_cid: str | None = None
     review_status: str
+    drug_role: str = DrugRole.INNOVATIVE
     is_ai_pharma: bool = False
     ai_tags: list[str] = Field(default_factory=list)
     updated_at: datetime
     trial_count: int = 0
+    primary_trial_count: int = 0
+    recent_trial_count: int = 0
+    recent_event_count: int = 0
+    latest_activity_date: date | None = None
     targets: list[str] = Field(default_factory=list)
 
 
@@ -86,6 +99,8 @@ class DrugDetail(DrugSummary):
     """Full cross-entity drug profile."""
 
     description: str | None = None
+    zh_description: str | None = None
+    display_description: str | None = None
     extra_meta: dict[str, Any] | None = None
     created_at: datetime
     targets: list[TargetLinkOut] = []

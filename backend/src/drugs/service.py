@@ -19,6 +19,7 @@ from src.drugs.schemas import (
     TargetSummaryOut,
     TargetTtdOut,
 )
+from src.i18n import DEFAULT_LOCALE, Locale, pick_localized_text, pick_required_text
 from src.intelligence import models as intelligence_models
 from src.trials import models as trial_models
 
@@ -75,7 +76,9 @@ async def list_drugs(
         stmt = select(Drug).where(
             Drug.canonical_name.ilike(pattern)
             | Drug.inn_name.ilike(pattern)
+            | Drug.zh_name.ilike(pattern)
             | Drug.description.ilike(pattern)
+            | Drug.zh_description.ilike(pattern)
         )
         total_stmt = select(func.count()).select_from(stmt.subquery())
         total = int((await session.execute(total_stmt)).scalar_one())
@@ -101,7 +104,11 @@ async def get_drug_by_id(session: AsyncSession, drug_id: int) -> Drug | None:
     return result.scalar_one_or_none()
 
 
-async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
+async def get_drug_profile(
+    session: AsyncSession,
+    drug: Drug,
+    locale: Locale = DEFAULT_LOCALE,
+) -> DrugDetail:
     """Build cross-entity drug profile: targets, aliases, approvals, trials, and evidence."""
     target_rows = (
         await session.execute(
@@ -154,7 +161,19 @@ async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
             .limit(20)
         )
     ).scalars()
-    trials = [DrugTrialLinkOut.model_validate(t) for t in trial_rows]
+    trials = [
+        DrugTrialLinkOut.model_validate(t).model_copy(
+            update={
+                "display_title": pick_required_text(
+                    locale,
+                    zh=t.zh_brief_title,
+                    en=t.brief_title,
+                    fallback=t.brief_title,
+                )
+            }
+        )
+        for t in trial_rows
+    ]
 
     doc_rows = (
         await session.execute(
@@ -173,7 +192,19 @@ async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
             .limit(20)
         )
     ).scalars()
-    evidence_docs = [LinkedEvidenceOut.model_validate(d) for d in doc_rows]
+    evidence_docs = [
+        LinkedEvidenceOut.model_validate(d).model_copy(
+            update={
+                "display_title": pick_required_text(
+                    locale,
+                    zh=d.zh_title,
+                    en=d.en_title,
+                    fallback=d.title,
+                )
+            }
+        )
+        for d in doc_rows
+    ]
 
     has_ai_org = (
         await session.execute(
@@ -192,6 +223,13 @@ async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
         "id": drug.id,
         "canonical_name": drug.canonical_name,
         "inn_name": drug.inn_name,
+        "zh_name": drug.zh_name,
+        "display_name": pick_required_text(
+            locale,
+            zh=drug.zh_name,
+            en=drug.canonical_name,
+            fallback=drug.canonical_name,
+        ),
         "modality": drug.modality,
         "highest_phase": drug.highest_phase,
         "chembl_id": drug.chembl_id,
@@ -201,6 +239,13 @@ async def get_drug_profile(session: AsyncSession, drug: Drug) -> DrugDetail:
         "is_ai_pharma": is_ai_pharma,
         "ai_tags": ai_tags,
         "description": drug.description,
+        "zh_description": drug.zh_description,
+        "display_description": pick_localized_text(
+            locale,
+            zh=drug.zh_description,
+            en=drug.description,
+            fallback=drug.description,
+        ),
         "extra_meta": drug.extra_meta,
         "created_at": drug.created_at,
         "updated_at": drug.updated_at,

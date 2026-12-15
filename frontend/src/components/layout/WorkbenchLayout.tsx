@@ -3,9 +3,13 @@ import {
   Database,
   FileText,
   GitCompare,
+  Globe,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Menu,
   MessageSquare,
+  PanelRightOpen,
   Radar,
   Search,
   Share2,
@@ -15,8 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, NavLink } from 'react-router-dom';
-import { useHealth } from '../../hooks/usePharmQueries';
+import { useAdminAuth, useAdminLogoutMutation, useHealth } from '../../hooks/usePharmQueries';
+import { useLocale } from '../../i18n/localeContext';
 import { AgentWorkspaceProvider } from '../agent/workspace';
 import { useAgentWorkspace } from '../agent/workspaceContext';
 import { CommandSearchModal } from '../CommandSearchModal';
@@ -32,21 +38,22 @@ const ArtifactPanel = lazy(() =>
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   end?: boolean;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: '全球态势概览', icon: LayoutDashboard, end: true },
-  { to: '/radar', label: '突破与失败雷达', icon: BellRing },
-  { to: '/aidd', label: 'AIDD 前沿', icon: Sparkles },
-  { to: '/drugs', label: '抗癌药管线库', icon: Database },
-  { to: '/targets', label: '靶点竞争格局', icon: Share2 },
-  { to: '/trials', label: '临床试验追踪', icon: GitCompare },
-  { to: '/evidence', label: '医学证据与终点', icon: FileText },
-  { to: '/approvals', label: '监管获批与周报', icon: ShieldCheck },
-  { to: '/admin', label: '采集与复核台', icon: SlidersHorizontal },
+  { to: '/', labelKey: 'nav.dashboard', icon: LayoutDashboard, end: true },
+  { to: '/radar', labelKey: 'nav.radar', icon: BellRing },
+  { to: '/aidd', labelKey: 'nav.aidd', icon: Sparkles },
+  { to: '/drugs', labelKey: 'nav.drugs', icon: Database },
+  { to: '/targets', labelKey: 'nav.targets', icon: Share2 },
+  { to: '/trials', labelKey: 'nav.trials', icon: GitCompare },
+  { to: '/evidence', labelKey: 'nav.evidence', icon: FileText },
+  { to: '/approvals', labelKey: 'nav.approvals', icon: ShieldCheck },
+  { to: '/admin', labelKey: 'nav.admin', icon: SlidersHorizontal, adminOnly: true },
 ];
 
 // Right-hand chat rail. Widths follow the right-panel sizes already used in the
@@ -54,6 +61,23 @@ const NAV_ITEMS: NavItem[] = [
 // drawer instead, so exactly one ChatPanel instance is mounted at any time.
 const CHAT_RAIL_CLASS = 'hidden xl:flex xl:w-[390px] 2xl:w-[430px]';
 const XL_MEDIA_QUERY = '(min-width: 1280px)';
+const CHAT_RAIL_STORAGE_KEY = 'pharmradar.chat.railOpen';
+
+function readChatRailOpen(): boolean {
+  try {
+    return localStorage.getItem(CHAT_RAIL_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function writeChatRailOpen(open: boolean): void {
+  try {
+    localStorage.setItem(CHAT_RAIL_STORAGE_KEY, open ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors (e.g. private browsing restrictions).
+  }
+}
 
 function useIsXl(): boolean {
   const [isXl, setIsXl] = useState(() =>
@@ -75,10 +99,20 @@ function useIsXl(): boolean {
 function SidebarContent({
   onNavigate,
   healthStatus,
+  isAdmin,
+  adminUsername,
+  onLogout,
 }: {
   onNavigate?: () => void;
   healthStatus: 'ok' | 'loading' | 'error';
+  isAdmin: boolean;
+  adminUsername?: string | null;
+  onLogout: () => void;
 }) {
+  const { t } = useTranslation();
+  const { locale, toggleLocale } = useLocale();
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+
   return (
     <div className="flex flex-col justify-between h-full">
       <div className="flex flex-col">
@@ -88,14 +122,14 @@ function SidebarContent({
               <Radar className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div className="flex flex-col">
-              <span className="text-[14px] leading-none font-semibold text-slate-ink">PharmRadar</span>
-              <span className="text-[12px] leading-[16px] text-slate-muted">抗癌药情报工作台</span>
+              <span className="text-[14px] leading-none font-semibold text-slate-ink">{t('common.appName')}</span>
+              <span className="text-[12px] leading-[16px] text-slate-muted">{t('common.appSubtitle')}</span>
             </div>
           </Link>
         </div>
 
-        <nav className="p-2 flex flex-col gap-1" aria-label="工作台模块">
-          {NAV_ITEMS.map((item) => {
+        <nav className="p-2 flex flex-col gap-1" aria-label={t('nav.ariaLabel')}>
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -117,7 +151,7 @@ function SidebarContent({
                       className={`w-4 h-4 shrink-0 ${isActive ? 'text-deep-teal' : ''}`}
                       strokeWidth={1.5}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{t(item.labelKey)}</span>
                   </>
                 )}
               </NavLink>
@@ -126,14 +160,14 @@ function SidebarContent({
         </nav>
       </div>
 
-      <div className="p-4 border-t border-hairline-border flex flex-col gap-1">
+      <div className="p-4 border-t border-hairline-border flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[12px] font-medium text-slate-ink">
             {healthStatus === 'ok'
-              ? '后端服务连接正常'
+              ? t('nav.backendOk')
               : healthStatus === 'loading'
-                ? '正在检测后端连接'
-                : '后端服务未连接'}
+                ? t('nav.backendLoading')
+                : t('nav.backendError')}
           </span>
           <span
             className={`w-2 h-2 rounded-full ${
@@ -143,10 +177,47 @@ function SidebarContent({
                   ? 'bg-warning-30'
                   : 'bg-error-30'
             }`}
-            aria-label="后端状态指示"
+            aria-label={t('nav.backendIndicator')}
           />
         </div>
         <span className="text-[12px] text-slate-muted">CT.gov · openFDA · PubMed</span>
+        <div className="pt-1 flex items-center justify-between">
+          <span className="text-[12px] text-slate-muted">{t('nav.language')}</span>
+          <button
+            type="button"
+            onClick={toggleLocale}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-hairline-border bg-lab-canvas text-[12px] font-medium text-slate-ink hover:border-deep-teal transition-colors"
+          >
+            <Globe className="w-3 h-3 text-deep-teal" strokeWidth={1.5} />
+            <span>{locale === 'zh' ? t('nav.switchToEn') : t('nav.switchToZh')}</span>
+          </button>
+        </div>
+        {isAdmin ? (
+          <div className="pt-2 mt-1 border-t border-hairline-border flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-deep-teal truncate">
+              {t('nav.adminUser', { username: adminUsername || 'admin' })}
+            </span>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 text-[12px] text-slate-muted hover:text-slate-ink"
+            >
+              <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>{t('nav.logout')}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="pt-2 mt-1 border-t border-hairline-border">
+            <Link
+              to="/admin"
+              onClick={onNavigate}
+              className="inline-flex items-center gap-1.5 text-[12px] text-slate-muted hover:text-deep-teal transition-colors"
+            >
+              <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
+              <span>{t('nav.adminLogin')}</span>
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -176,12 +247,27 @@ function WorkbenchShell({
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const { t } = useTranslation();
+  const { locale, toggleLocale } = useLocale();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatRailOpen, setChatRailOpen] = useState<boolean>(readChatRailOpen);
+  const [chatRailMounted, setChatRailMounted] = useState<boolean>(chatRailOpen);
   const isXl = useIsXl();
+
+  const setDesktopChatOpen = (next: boolean) => {
+    setChatRailOpen(next);
+    if (next) setChatRailMounted(true);
+    writeChatRailOpen(next);
+  };
   const healthQuery = useHealth();
+  const adminAuthQuery = useAdminAuth();
+  const logoutMutation = useAdminLogoutMutation();
   const { open: artifactPanelOpen } = useAgentWorkspace();
+
+  const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
+  const adminUsername = adminAuthQuery.data?.username;
 
   const healthStatus: 'ok' | 'loading' | 'error' = healthQuery.isLoading
     ? 'loading'
@@ -215,23 +301,37 @@ function WorkbenchShell({
       {mobileNavOpen ? (
         <aside
           className="fixed inset-y-0 left-0 z-50 w-64 bg-panel-white border-r border-hairline-border flex flex-col lg:hidden"
-          aria-label="移动端导航菜单"
+          aria-label={t('nav.mobileAriaLabel')}
         >
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
-            aria-label="关闭导航菜单"
+            aria-label={t('nav.closeMenu')}
             className="absolute top-3 right-3 w-8 h-8 rounded border border-hairline-border flex items-center justify-center text-slate-muted hover:text-slate-ink"
           >
             <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
-          <SidebarContent onNavigate={() => setMobileNavOpen(false)} healthStatus={healthStatus} />
+          <SidebarContent
+            onNavigate={() => setMobileNavOpen(false)}
+            healthStatus={healthStatus}
+            isAdmin={isAdmin}
+            adminUsername={adminUsername}
+            onLogout={() => {
+              logoutMutation.mutate();
+              setMobileNavOpen(false);
+            }}
+          />
         </aside>
       ) : null}
 
       {/* Desktop Left Navigation Sidebar */}
       <aside className="hidden lg:flex w-52 shrink-0 min-h-screen flex-col bg-panel-white border-r border-hairline-border">
-        <SidebarContent healthStatus={healthStatus} />
+        <SidebarContent
+          healthStatus={healthStatus}
+          isAdmin={isAdmin}
+          adminUsername={adminUsername}
+          onLogout={() => logoutMutation.mutate()}
+        />
       </aside>
 
       {/* Main Content Area */}
@@ -241,7 +341,7 @@ function WorkbenchShell({
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              aria-label="打开导航菜单"
+              aria-label={t('nav.openMenu')}
               className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded border border-hairline-border text-slate-ink hover:bg-neutral-95 shrink-0"
             >
               <Menu className="w-4 h-4" strokeWidth={1.5} />
@@ -255,8 +355,19 @@ function WorkbenchShell({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={toggleLocale}
+              aria-label={locale === 'zh' ? 'Switch to English' : '切换为中文'}
+              title={locale === 'zh' ? 'Switch to English' : '切换为中文'}
+              data-testid="locale-toggle"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded bg-lab-canvas border border-hairline-border text-[12px] font-medium text-slate-ink hover:border-deep-teal hover:text-deep-teal transition-colors duration-150 ease-out shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5 text-deep-teal" strokeWidth={1.5} />
+              <span>{locale === 'zh' ? 'EN' : '中文'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setChatOpen(true)}
-              aria-label="打开对话区"
+              aria-label={t('nav.openChat')}
               className="xl:hidden inline-flex items-center justify-center w-8 h-8 rounded border border-hairline-border text-slate-ink hover:bg-neutral-95 shrink-0"
             >
               <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
@@ -267,11 +378,24 @@ function WorkbenchShell({
               className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded bg-lab-canvas border border-hairline-border text-[13px] text-slate-muted hover:border-deep-teal transition-colors duration-150 ease-out"
             >
               <Search className="w-3.5 h-3.5" strokeWidth={1.5} />
-              <span>全局检索</span>
+              <span>{t('nav.globalSearch')}</span>
               <kbd className="font-mono text-[12px] px-1 rounded bg-panel-white border border-hairline-border text-slate-ink">
                 ⌘K
               </kbd>
             </button>
+            {isXl && !chatRailOpen ? (
+              <button
+                type="button"
+                onClick={() => setDesktopChatOpen(true)}
+                aria-label={t('nav.expandAssistant')}
+                aria-expanded={false}
+                title={t('nav.expandAssistant')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-lab-canvas border border-hairline-border text-[13px] font-medium text-slate-ink hover:border-deep-teal hover:text-deep-teal transition-colors duration-150 ease-out shrink-0"
+              >
+                <PanelRightOpen className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
+                <span>{t('nav.assistantLabel')}</span>
+              </button>
+            ) : null}
             {actions}
           </div>
         </header>
@@ -282,19 +406,24 @@ function WorkbenchShell({
       {/* Artifact Panel — sits left of the chat rail, pushing the main content. */}
       {isXl && artifactPanelOpen ? (
         <Suspense fallback={<div className="w-[560px] shrink-0 bg-panel-white border-l border-hairline-border" />}>
-          <ArtifactPanel variant="rail" />
+          <ArtifactPanel variant="rail" chatRailOpen={chatRailOpen} />
         </Suspense>
       ) : null}
 
       {/* Right Chat Rail — pinned in the viewport while the page scrolls. */}
-      {isXl ? (
+      {isXl && chatRailMounted ? (
         <aside
-          aria-label="对话区"
+          aria-label={t('nav.chatArea')}
           data-slot="chat"
-          className={`${CHAT_RAIL_CLASS} shrink-0 self-start sticky top-0 h-screen flex-col bg-panel-white border-l border-hairline-border`}
+          aria-hidden={!chatRailOpen}
+          className={
+            chatRailOpen
+              ? `${CHAT_RAIL_CLASS} shrink-0 self-start sticky top-0 h-screen flex-col bg-panel-white border-l border-hairline-border`
+              : 'hidden'
+          }
         >
           <Suspense fallback={<div className="h-full w-full bg-panel-white" />}>
-            <ChatPanel />
+            <ChatPanel onCollapse={() => setDesktopChatOpen(false)} />
           </Suspense>
         </aside>
       ) : null}
@@ -308,7 +437,7 @@ function WorkbenchShell({
             aria-hidden="true"
           />
           <aside
-            aria-label="对话区"
+            aria-label={t('nav.chatArea')}
             data-slot="chat"
             className="fixed inset-y-0 right-0 z-50 w-full max-w-[430px] flex flex-col bg-panel-white border-l border-hairline-border"
           >

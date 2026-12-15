@@ -212,6 +212,20 @@ describe('ChatPanel', () => {
     expect(localStorage.getItem('pharmradar.chat.messages')).toBe('[]');
   });
 
+  it('renders desktop collapse button when onCollapse is provided and invokes it on click', () => {
+    mockFetch(() => streamResponse([frame({ done: true })]));
+    const onCollapse = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChatPanel onCollapse={onCollapse} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '收起 AI 情报助手' }));
+    expect(onCollapse).toHaveBeenCalledTimes(1);
+  });
+
   it('disables upload until the backend reports a configured LLM', async () => {
     mockFetch(() => streamResponse([frame({ done: true })]), { configured: false });
 

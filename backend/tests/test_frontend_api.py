@@ -250,6 +250,7 @@ async def test_dashboard_and_faceted_list_apis(
 
 async def test_evidence_admin_imports_exports_and_openapi(
     client: AsyncClient,
+    admin_client: AsyncClient,
     seeded_api_data: dict[str, int | str],
 ) -> None:
     # Evidence & clinical results
@@ -270,7 +271,7 @@ async def test_evidence_admin_imports_exports_and_openapi(
     assert cr_items[0]["hazard_ratio"] == "0.64"
 
     # Admin overview & HITL drug review
-    admin_resp = await client.get("/api/v1/admin/overview")
+    admin_resp = await admin_client.get("/api/v1/admin/overview")
     assert admin_resp.status_code == 200
     admin_data = admin_resp.json()
     assert len(admin_data["sources"]) == 37
@@ -278,20 +279,20 @@ async def test_evidence_admin_imports_exports_and_openapi(
     assert len(admin_data["pending_drugs"]) == 1
 
     pending_id = seeded_api_data["drug_pending_id"]
-    verify_resp = await client.patch(
+    verify_resp = await admin_client.patch(
         f"/api/v1/admin/reviews/drugs/{pending_id}",
         json={"review_status": "VERIFIED"},
     )
     assert verify_resp.status_code == 200
     assert verify_resp.json()["review_status"] == "VERIFIED"
 
-    bad_status_resp = await client.patch(
+    bad_status_resp = await admin_client.patch(
         f"/api/v1/admin/reviews/drugs/{pending_id}",
         json={"review_status": "INVALID"},
     )
     assert bad_status_resp.status_code == 422
 
-    missing_resp = await client.patch(
+    missing_resp = await admin_client.patch(
         "/api/v1/admin/reviews/drugs/999999",
         json={"review_status": "REJECTED"},
     )
@@ -307,12 +308,12 @@ async def test_evidence_admin_imports_exports_and_openapi(
         "content": "Trastuzumab deruxtecan 在乳腺癌研究中取得积极进展。",
         "use_llm": False,
     }
-    art1 = await client.post("/api/v1/admin/import/article", json=article_payload)
+    art1 = await admin_client.post("/api/v1/admin/import/article", json=article_payload)
     assert art1.status_code == 200
     assert art1.json()["created"] is True
     assert art1.json()["matched_drugs"] >= 1
 
-    art2 = await client.post("/api/v1/admin/import/article", json=article_payload)
+    art2 = await admin_client.post("/api/v1/admin/import/article", json=article_payload)
     assert art2.status_code == 200
     assert art2.json()["created"] is False
 
@@ -342,7 +343,7 @@ async def test_evidence_admin_imports_exports_and_openapi(
 
     app.dependency_overrides[get_http_client] = _override_http_client
     try:
-        rss_resp = await client.post(
+        rss_resp = await admin_client.post(
             "/api/v1/admin/import/rss",
             json={
                 "feed_url": "https://rss.example.com/oncology.xml",

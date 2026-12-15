@@ -1,0 +1,217 @@
+{
+  "openfda_drugsfda": {
+    "en_name": "openFDA Drugs@FDA",
+    "en_category": "Regulatory Approvals",
+    "en_description": "Official FDA API for oncology drug approvals, indication expansions, and label updates"
+  },
+  "sec_edgar": {
+    "en_name": "SEC EDGAR",
+    "en_category": "Corporate Disclosures",
+    "en_description": "Official US SEC 8-K/10-Q/10-K filings for oncology biotech trials and pipeline changes"
+  },
+  "fda_orange_book": {
+    "en_name": "FDA Orange Book",
+    "en_category": "Patents & Exclusivity",
+    "en_description": "Monthly FDA Orange Book package for small-molecule patent expirations and exclusivity"
+  },
+  "who_ictrp": {
+    "en_name": "WHO ICTRP",
+    "en_category": "Global Trial Registries",
+    "en_description": "Global primary clinical trial registry aggregator (including ChiCTR, EU-CTR, etc.)"
+  },
+  "ema_medicines": {
+    "en_name": "EMA Medicines Data",
+    "en_category": "Regulatory Approvals",
+    "en_description": "European Medicines Agency authorizations, orphan designations, and structured EPAR data"
+  },
+  "pubmed_pmc": {
+    "en_name": "PubMed / PMC",
+    "en_category": "Biomedical Literature",
+    "en_description": "Authoritative biomedical journal abstracts and open-access full-text articles"
+  },
+  "europe_pmc": {
+    "en_name": "Europe PMC",
+    "en_category": "Biomedical Literature",
+    "en_description": "European biomedical literature repository with text-mining and linked data"
+  },
+  "uniprot": {
+    "en_name": "UniProt",
+    "en_category": "Proteins & Proteomics",
+    "en_description": "Comprehensive, richly annotated protein sequence and functional database"
+  },
+  "alphafold_db": {
+    "en_name": "AlphaFold DB",
+    "en_category": "Proteins & Proteomics",
+    "en_description": "High-accuracy AI-predicted 3D protein structure database"
+  },
+  "pubchem": {
+    "en_name": "PubChem",
+    "en_category": "Molecules & Chemistry",
+    "en_description": "World's largest open database of small molecules and biological activities"
+  },
+  "reactome": {
+    "en_name": "Reactome",
+    "en_category": "Pathways & Systems Biology",
+    "en_description": "Peer-reviewed, manually curated biological pathway and reaction database"
+  },
+  "tcga": {
+    "en_name": "TCGA (The Cancer Genome Atlas)",
+    "en_category": "Cancer & Disease Genomics",
+    "en_description": "Gold-standard oncology multi-omics and clinical dataset across 33 cancer types"
+  },
+  "cosmic": {
+    "en_name": "COSMIC",
+    "en_category": "Cancer & Disease Genomics",
+    "en_description": "Comprehensive catalog of somatic mutations and cancer driver genes"
+  },
+  "ccle_depmap": {
+    "en_name": "CCLE (Cancer Cell Line Encyclopedia)",
+    "en_category": "Cancer & Disease Genomics",
+    "en_description": "Multi-omics characterization across hundreds of human cancer cell lines"
+  },
+  "clinvar": {
+    "en_name": "ClinVar",
+    "en_category": "Human Variants & Genomics",
+    "en_description": "Public archive of human genetic variants and clinical phenotype/disease associations"
+  },
+  "clinicaltrials_gov": {
+    "en_name": "ClinicalTrials.gov",
+    "en_category": "Clinical Trials & Registries",
+    "en_description": "World's largest authoritative clinical trial registry and results database"
+  },
+  "chembl": {
+    "en_name": "ChEMBL",
+    "en_category": "Drugs & Targets",
+    "en_description": "Manually curated database of bioactive drug-like small molecules"
+  },
+  "ttd": {
+    "en_name": "TTD (Therapeutic Target Database)",
+    "en_category": "Drugs & Targets",
+    "en_description": "Curated therapeutic nucleic acid/protein targets and corresponding drug pipelines"
+  },
+  "iedb": {
+    "en_name": "IEDB (Immune Epitope Database)",
+    "en_category": "Immunology & Epitopes",
+    "en_description": "Authoritative repository of immune epitopes and experimental immunology data"
+  },
+  "wechat_nature_portfolio": {
+    "en_name": "Nature Portfolio (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Official Nature Portfolio WeChat channel covering natural science and medicine"
+  },
+  "wechat_cell_press": {
+    "en_name": "Cell Press (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Official Cell Press WeChat channel highlighting top life science papers"
+  },
+  "wechat_nejm_frontiers": {
+    "en_name": "NEJM Frontiers (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Leading clinical medicine journal highlights and Chinese briefings"
+  },
+  "wechat_lancet": {
+    "en_name": "The Lancet (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Authoritative clinical medicine and public health perspectives"
+  },
+  "wechat_academic_latlong": {
+    "en_name": "WuXi Academic LatLong (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "WuXi AppTec academic digest on life sciences and novel therapeutics"
+  },
+  "wechat_geekheal": {
+    "en_name": "GeekHeal (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "In-depth reviews of Nature, Science, and Cell medical breakthroughs"
+  },
+  "wechat_bioart": {
+    "en_name": "BioArt (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Rapid, in-depth Chinese coverage of frontier life science publications"
+  },
+  "wechat_wuxiapptec": {
+    "en_name": "WuXi AppTec (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Global biopharma R&D frontiers, breakthrough therapies, and FDA approvals"
+  },
+  "wechat_yanfake": {
+    "en_name": "PharmaR&D / Yanfake (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "In-depth reporting on novel drug R&D, clinical trials, and regulatory policy"
+  },
+  "wechat_amino": {
+    "en_name": "Amino Observer (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Biotech secondary market analysis and innovative pharma business models"
+  },
+  "wechat_pharnexcloud": {
+    "en_name": "PharnexCloud (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Pharmaceutical big data, pipeline tracking, and drug sales analytics"
+  },
+  "wechat_jikeyao": {
+    "en_name": "Jikeyao News (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Global novel drug R&D, clinical trials, and FDA approval flashes"
+  },
+  "wechat_pineapple": {
+    "en_name": "Pineapple Factor (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Oncology biology education, targeted therapies, and frontier treatments"
+  },
+  "wechat_pharmadj": {
+    "en_name": "PharmaDJ (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Global drug R&D database, medicinal chemistry, and target analysis"
+  },
+  "wechat_medlive": {
+    "en_name": "MedLive (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Clinical guidelines, physician interpretations, and medical news platform"
+  },
+  "wechat_pharmacube": {
+    "en_name": "PharmaCube (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "China innovative drug data and BD deal intelligence by PharmaCube"
+  },
+  "wechat_zhiyaoju": {
+    "en_name": "ZhiYaoJu / AI Pharma (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Focus on AI drug discovery (AIDD) and protein structure prediction"
+  },
+  "wechat_cell_therapy": {
+    "en_name": "Cell Therapy Frontier (WeChat)",
+    "en_category": "Industry Media & Briefings",
+    "en_description": "Coverage of CAR-T, NK cell therapy, stem cells, and regenerative medicine"
+  },
+  "pharma_web_crawl": {
+    "en_name": "China Pharma News Crawler (Crawl4AI)",
+    "en_category": "Corporate Disclosures",
+    "en_description": "Direct crawling of official newsrooms for Hengrui, Akeso, XtalPi, Insilico, etc."
+  },
+  "hkexnews": {
+    "en_name": "HKEXnews (18A Biotech Filings)",
+    "en_category": "Corporate Disclosures",
+    "en_description": "Voluntary R&D, regulatory, and BD disclosures from HKEX 18A & dual-listed oncology biotechs"
+  },
+  "aidd_papers": {
+    "en_name": "AIDD Preprints & Journal RSS",
+    "en_category": "Preprints & Frontier Literature",
+    "en_description": "RSS/RDF-based ingestion engine for AI drug discovery preprints and journal papers"
+  },
+  "opentargets": {
+    "en_name": "Open Targets Platform",
+    "en_category": "Target Biology & Tractability",
+    "en_description": "Target-oncology disease evidence scores, modality tractability, and safety liabilities"
+  },
+  "cninfo": {
+    "en_name": "CNINFO (China A-Share Filings)",
+    "en_category": "Corporate Disclosures",
+    "en_description": "R&D progress, approvals, and BD licensing filings from China A-share oncology biopharma"
+  },
+  "pharma_news_rss": {
+    "en_name": "Pharma Official IR & Newswire RSS",
+    "en_category": "Corporate Disclosures",
+    "en_description": "Official IR and Newswire RSS feeds from Eli Lilly, Merck, Roche, Daiichi Sankyo, Moderna, Hengrui, etc."
+  }
+}

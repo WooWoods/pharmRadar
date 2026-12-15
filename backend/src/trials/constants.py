@@ -13,6 +13,15 @@ class EndpointType(StrEnum):
     OTHER = "OTHER"
 
 
+class TrialDrugRole(StrEnum):
+    """Role of a linked drug within a specific clinical trial."""
+
+    EXPERIMENTAL = "EXPERIMENTAL"
+    COMPARATOR = "COMPARATOR"
+    BACKBONE = "BACKBONE"
+    UNKNOWN = "UNKNOWN"
+
+
 class ErrorCode(StrEnum):
     """Domain error codes for clinical trials."""
 

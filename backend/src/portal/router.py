@@ -15,6 +15,7 @@ from src.drugs import service as drug_service
 from src.drugs.constants import ReviewStatus
 from src.drugs.dependencies import ValidDrugDep
 from src.exceptions import BadRequestException
+from src.i18n import DEFAULT_LOCALE, LocaleDep, parse_locale
 from src.ingestion import importer as ingestion_importer
 from src.ingestion.config import ingestion_settings
 from src.intelligence import reporter as intelligence_reporter
@@ -22,6 +23,7 @@ from src.intelligence.constants import EvidenceTier
 from src.models import utc_now
 from src.portal import exporters as portal_exporters
 from src.portal import service as portal_service
+from src.security.auth import get_optional_admin, require_admin
 from src.trials import service as trial_service
 from src.trials.dependencies import ValidTrialDep
 
@@ -50,12 +52,14 @@ def _parse_optional_bool(raw: str | None) -> bool | None:
 
 
 def _base_context(request: Request, active_nav: str, **extra: Any) -> dict[str, Any]:
+    is_admin = get_optional_admin(request, request.headers.get("x-admin-token")) is not None
     return {
         "request": request,
         "app_name": settings.APP_NAME,
         "app_version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
         "active_nav": active_nav,
+        "is_admin": is_admin,
         **extra,
     }
 
@@ -132,6 +136,8 @@ async def drugs_page(
     modality: Annotated[str | None, Query(max_length=64)] = None,
     phase: Annotated[str | None, Query(max_length=64)] = None,
     target: Annotated[str | None, Query(max_length=64)] = None,
+    scope: Annotated[str | None, Query(max_length=32)] = None,
+    sort_by: Annotated[str, Query(max_length=32)] = "activity",
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HTMLResponse:
@@ -142,6 +148,8 @@ async def drugs_page(
         modality=modality or None,
         phase=phase or None,
         target_symbol=target or None,
+        scope=scope or None,
+        sort_by=sort_by or "activity",
         limit=limit,
         offset=offset,
     )
@@ -288,7 +296,12 @@ async def get_http_client(request: Request) -> AsyncIterator[httpx.AsyncClient]:
 HttpClientDep = Annotated[httpx.AsyncClient, Depends(get_http_client)]
 
 
-@router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+@router.get(
+    "/admin",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def admin_page(
     request: Request,
     db: DbDep,
@@ -303,7 +316,11 @@ async def admin_page(
     )
 
 
-@router.post("/admin/reviews/drugs/{drug_id}", include_in_schema=False)
+@router.post(
+    "/admin/reviews/drugs/{drug_id}",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def review_drug_action(
     drug_id: int,
     db: DbDep,
@@ -316,7 +333,11 @@ async def review_drug_action(
     return RedirectResponse(url="/admin", status_code=status.HTTP_303_SEE_OTHER)
 
 
-@router.post("/admin/import/article", include_in_schema=False)
+@router.post(
+    "/admin/import/article",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def import_article_action(
     db: DbDep,
     http_client: HttpClientDep,
@@ -350,7 +371,11 @@ async def import_article_action(
     )
 
 
-@router.post("/admin/import/rss", include_in_schema=False)
+@router.post(
+    "/admin/import/rss",
+    include_in_schema=False,
+    dependencies=[Depends(require_admin)],
+)
 async def import_rss_action(
     db: DbDep,
     http_client: HttpClientDep,
@@ -383,17 +408,20 @@ async def import_rss_action(
 async def download_weekly_report(
     db: DbDep,
     days: Annotated[int, Query(ge=1, le=365)] = 7,
+    locale: LocaleDep | str = DEFAULT_LOCALE,
 ) -> Response:
-    """Download an automated Chinese Markdown weekly oncology intelligence report."""
+    """Download an automated bilingual Markdown weekly oncology intelligence report."""
+    resolved_locale = parse_locale(lang=str(locale))
     report_dt = utc_now().date()
     md_text, _counts = await intelligence_reporter.generate_weekly_report(
         db,
         days=days,
         report_date=report_dt,
+        locale=resolved_locale,
     )
     return _file_response(
         md_text.encode("utf-8"),
-        filename=f"oncology_weekly_{report_dt.isoformat()}.md",
+        filename=f"oncology_weekly_{resolved_locale}_{report_dt.isoformat()}.md",
         media_type="text/markdown; charset=utf-8",
     )
 
@@ -407,6 +435,8 @@ async def export_drugs(
     phase: Annotated[str | None, Query(max_length=64)] = None,
     target: Annotated[str | None, Query(max_length=64)] = None,
     ai_pharma_only: Annotated[str | None, Query()] = None,
+    scope: Annotated[str | None, Query(max_length=32)] = None,
+    sort_by: Annotated[str, Query(max_length=32)] = "activity",
 ) -> Response:
     """Export filtered drugs list as CSV or Excel (.xlsx)."""
     _total, items = await portal_service.search_drugs_portal(
@@ -416,6 +446,8 @@ async def export_drugs(
         phase=phase or None,
         target_symbol=target or None,
         ai_pharma_only=bool(_parse_optional_bool(ai_pharma_only)),
+        scope=scope or None,
+        sort_by=sort_by or "activity",
         limit=EXPORT_ROW_LIMIT,
         offset=0,
     )
@@ -423,10 +455,12 @@ async def export_drugs(
         "ID",
         "标准名称",
         "通用名(INN)",
+        "药物角色",
         "模态",
         "最高阶段",
         "靶点",
         "ChEMBL ID",
+        "主研试验数",
         "试验数",
         "复核状态",
     ]
@@ -435,10 +469,12 @@ async def export_drugs(
             row["drug"].id,
             row["drug"].canonical_name,
             row["drug"].inn_name,
+            row["drug"].drug_role,
             row["drug"].modality,
             row["drug"].highest_phase,
             ", ".join(row["targets"]),
             row["drug"].chembl_id,
+            row["primary_trial_count"],
             row["trial_count"],
             row["drug"].review_status,
         ]

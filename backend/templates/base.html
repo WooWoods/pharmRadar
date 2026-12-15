@@ -27,8 +27,10 @@
           ("drugs", "/drugs", "抗癌药物资料库"),
           ("trials", "/trials", "临床试验追踪"),
           ("evidence", "/evidence", "医学证据与终点"),
-          ("admin", "/admin", "采集与复核管理"),
         ] %}
+        {% if is_admin %}
+          {% set nav_items = nav_items + [("admin", "/admin", "采集与复核管理")] %}
+        {% endif %}
         {% for key, href, label in nav_items %}
         <a href="{{ href }}"
            class="flex items-center px-3 py-2.5 rounded-lg transition-colors {% if active_nav == key %}bg-indigo-600 text-white font-medium{% else %}text-slate-300 hover:bg-slate-800 hover:text-white{% endif %}">

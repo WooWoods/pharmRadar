@@ -32,6 +32,7 @@ class RegulatoryApproval(TimestampMixin, Base):
     generic_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     approval_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     indication_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    zh_indication_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     approval_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
     is_oncology: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)

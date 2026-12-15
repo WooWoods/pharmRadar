@@ -65,6 +65,9 @@ describe('Workbench routing', () => {
       'fetch',
       vi.fn().mockImplementation(async (input: string | URL) => {
         const url = String(input);
+        if (url.includes('/api/v1/auth/admin/me')) {
+          return { ok: true, json: async () => ({ authenticated: false, username: null, role: null, configured: true }) };
+        }
         if (url.includes('/api/v1/dashboard/overview')) {
           return { ok: true, json: async () => overviewPayload };
         }
@@ -83,6 +86,9 @@ describe('Workbench routing', () => {
       'fetch',
       vi.fn().mockImplementation(async (input: string | URL) => {
         const url = String(input);
+        if (url.includes('/api/v1/auth/admin/me')) {
+          return { ok: true, json: async () => ({ authenticated: false, username: null, role: null, configured: true }) };
+        }
         if (url.includes('/api/v1/evidence/clinical-results')) {
           return { ok: true, json: async () => ({ items: [] }) };
         }
@@ -101,6 +107,9 @@ describe('Workbench routing', () => {
   it('toggles AI 制药 filter and renders AI badges on RadarPage and DrugsPage', async () => {
     const fetchMock = vi.fn().mockImplementation(async (input: string | URL) => {
       const url = String(input);
+      if (url.includes('/api/v1/auth/admin/me')) {
+        return { ok: true, json: async () => ({ authenticated: false, username: null, role: null, configured: true }) };
+      }
       if (url.includes('/api/v1/intelligence/events')) {
         return {
           ok: true,
@@ -275,6 +284,9 @@ describe('Workbench routing', () => {
       if (url.includes('/api/v1/intelligence/aidd-papers')) {
         return { ok: true, json: async () => aiddPayload };
       }
+      if (url.includes('/api/v1/auth/admin/me')) {
+        return { ok: true, json: async () => ({ authenticated: false, username: null, role: null, configured: true }) };
+      }
       if (url.includes('/api/v1/intelligence/events')) {
         return { ok: true, json: async () => ({ total: 0, items: [] }) };
       }
@@ -304,5 +316,180 @@ describe('Workbench routing', () => {
     expect(screen.getByText('Open Targets Platform')).toBeInTheDocument();
 
     vi.unstubAllGlobals();
+  });
+
+  it('hides 采集与复核台 from non-admin visitors and gates /admin behind login', async () => {
+    let isAuthenticated = false;
+    const fetchMock = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/auth/admin/me')) {
+        return {
+          ok: true,
+          json: async () => ({
+            authenticated: isAuthenticated,
+            username: isAuthenticated ? 'admin' : null,
+            role: isAuthenticated ? 'admin' : null,
+            configured: true,
+          }),
+        };
+      }
+      if (url.includes('/api/v1/auth/admin/login')) {
+        isAuthenticated = true;
+        return {
+          ok: true,
+          json: async () => ({
+            authenticated: true,
+            username: 'admin',
+            role: 'admin',
+            configured: true,
+          }),
+        };
+      }
+      if (url.includes('/api/v1/admin/overview')) {
+        return {
+          ok: true,
+          json: async () => ({ sources: [], runs: [], pending_drugs: [] }),
+        };
+      }
+      if (url.includes('/api/v1/sources')) {
+        return { ok: true, json: async () => ({ total: 0, items: [] }) };
+      }
+      if (url.includes('/api/v1/admin/security/overview')) {
+        return {
+          ok: true,
+          json: async () => ({
+            config: {
+              enabled: true,
+              rate_limit_window_seconds: 60,
+              rate_limit_max_requests: 120,
+              sensitive_rate_limit_max_requests: 20,
+              burst_window_seconds: 10,
+              burst_max_requests: 40,
+              violation_window_seconds: 300,
+              auto_ban_violation_threshold: 3,
+              auto_ban_duration_seconds: 3600,
+              max_ban_duration_seconds: 604800,
+              max_offset_without_filter: 1000,
+              honeypot_enabled: true,
+              block_bad_user_agents: true,
+              block_missing_user_agent: true,
+            },
+            active_blacklist_count: 0,
+            events_last_24h: 0,
+            event_breakdown: [],
+            top_offenders: [],
+          }),
+        };
+      }
+      if (url.includes('/api/v1/admin/security/blacklist')) {
+        return { ok: true, json: async () => ({ total: 0, items: [] }) };
+      }
+      if (url.includes('/api/v1/admin/security/events')) {
+        return { ok: true, json: async () => ({ total: 0, items: [] }) };
+      }
+      return { ok: true, json: async () => ({ status: 'ok', database: 'ok', environment: 'local' }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderWithRoute('/admin');
+
+    // Unauthenticated visitor sees login form, not 采集与复核台 nav link, and never fetches /api/v1/admin/overview
+    expect(await screen.findByRole('heading', { name: '管理员登录' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '采集与复核台' })).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([callUrl]) => String(callUrl).includes('/api/v1/admin/overview')),
+    ).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('管理员密码'), {
+      target: { value: 'test-admin-password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '登录采集与复核台' }));
+
+    expect(
+      await screen.findByRole('heading', { name: '采集监控与人工复核台' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: '采集与复核台' }).length).toBeGreaterThan(0);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('collapses and expands the desktop AI 情报助手 rail with localStorage persistence', async () => {
+    localStorage.removeItem('pharmradar.chat.railOpen');
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(min-width: 1280px)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/auth/admin/me')) {
+          return { ok: true, json: async () => ({ authenticated: false, username: null, role: null, configured: true }) };
+        }
+        if (url.includes('/api/v1/chat/status')) {
+          return { ok: true, json: async () => ({ configured: true, model: 'test-model' }) };
+        }
+        if (url.includes('/api/v1/dashboard/overview')) {
+          return {
+            ok: true,
+            json: async () => ({
+              counts: {
+                drug_count: 1,
+                target_count: 1,
+                trial_count: 1,
+                event_count: 0,
+                approval_count: 0,
+                evidence_count: 0,
+                result_count: 0,
+                pending_review_count: 0,
+              },
+              phase_dist: [],
+              modality_dist: [],
+              top_targets: [],
+              event_type_dist: [],
+              recent_events: [],
+              source_health: [],
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({ status: 'ok', database: 'ok', environment: 'local' }) };
+      }),
+    );
+
+    try {
+      renderWithRoute('/');
+
+      const collapseBtn = await screen.findByRole('button', { name: '收起 AI 情报助手' });
+      const chatRail = document.querySelector('[data-slot="chat"]');
+      expect(chatRail).not.toBeNull();
+      expect(chatRail).toHaveClass('xl:flex');
+      expect(chatRail).toHaveAttribute('aria-hidden', 'false');
+
+      fireEvent.click(collapseBtn);
+
+      expect(localStorage.getItem('pharmradar.chat.railOpen')).toBe('false');
+      expect(chatRail).toHaveClass('hidden');
+      expect(chatRail).not.toHaveClass('xl:flex');
+      expect(chatRail).toHaveAttribute('aria-hidden', 'true');
+
+      const expandBtn = screen.getByRole('button', { name: '展开 AI 情报助手' });
+      fireEvent.click(expandBtn);
+
+      expect(localStorage.getItem('pharmradar.chat.railOpen')).toBe('true');
+      expect(chatRail).toHaveClass('xl:flex');
+      expect(chatRail).toHaveAttribute('aria-hidden', 'false');
+    } finally {
+      localStorage.removeItem('pharmradar.chat.railOpen');
+      vi.unstubAllGlobals();
+    }
   });
 });

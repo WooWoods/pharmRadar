@@ -1,20 +1,28 @@
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import desc, exists, func, select, text
+from sqlalchemy import Float, case, cast, desc, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.approvals import models as approval_models
 from src.drugs import models as drug_models
 from src.drugs import service as drug_service
-from src.drugs.constants import EntityType, ReviewStatus
+from src.drugs.constants import (
+    DrugModality,
+    DrugRole,
+    DrugScope,
+    DrugSortBy,
+    EntityType,
+    ReviewStatus,
+)
 from src.drugs.exceptions import DrugNotFoundException
 from src.ingestion import models as ingestion_models
 from src.intelligence import models as intelligence_models
 from src.intelligence.constants import EventType
 from src.trials import models as trial_models
+from src.trials.constants import TrialDrugRole
 
 _DASHBOARD_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL_SECONDS = 60.0
@@ -23,6 +31,10 @@ _CACHE_TTL_SECONDS = 60.0
 def invalidate_dashboard_cache() -> None:
     """Clear the dashboard TTL cache."""
     _DASHBOARD_CACHE.clear()
+
+
+def _has_cjk(text_value: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text_value))
 
 
 def _build_fts_query(raw: str) -> str:
@@ -212,6 +224,7 @@ async def get_dashboard_stats(session: AsyncSession) -> dict[str, Any]:
             {
                 "code": src.code,
                 "name": src.name,
+                "en_name": src.en_name,
                 "tier": src.tier,
                 "collection_level": src.collection_level,
                 "last_synced_at": src.last_synced_at,
@@ -251,6 +264,8 @@ async def filtered_drug_stmt(
     target_symbol: str | None = None,
     review_status: str | None = None,
     ai_pharma_only: bool = False,
+    scope: str | None = None,
+    include_noise: bool = False,
 ) -> Any:
     """Build the drug SELECT with search and facet filters applied.
 
@@ -258,6 +273,18 @@ async def filtered_drug_stmt(
     filtered population, so both always agree on what a filter means.
     """
     stmt = select(drug_models.Drug)
+    if not include_noise:
+        stmt = stmt.where(drug_models.Drug.drug_role != DrugRole.NON_DRUG_NOISE)
+
+    if scope == DrugScope.PIPELINE:
+        stmt = stmt.where(drug_models.Drug.drug_role == DrugRole.INNOVATIVE)
+        if phase not in ("APPROVED", "PHASE4"):
+            stmt = stmt.where(
+                drug_models.Drug.highest_phase.is_(None)
+                | (~drug_models.Drug.highest_phase.in_(["APPROVED", "PHASE4"]))
+            )
+    elif scope == DrugScope.INNOVATIVE:
+        stmt = stmt.where(drug_models.Drug.drug_role == DrugRole.INNOVATIVE)
 
     if q and q.strip():
         matched_ids: set[int] = set()
@@ -291,6 +318,7 @@ async def filtered_drug_stmt(
             stmt = stmt.where(
                 drug_models.Drug.canonical_name.ilike(pattern)
                 | drug_models.Drug.inn_name.ilike(pattern)
+                | drug_models.Drug.zh_name.ilike(pattern)
             )
 
     if modality:
@@ -330,6 +358,9 @@ async def search_drugs_portal(
     target_symbol: str | None = None,
     review_status: str | None = None,
     ai_pharma_only: bool = False,
+    scope: str | None = None,
+    sort_by: str = DrugSortBy.ACTIVITY,
+    include_noise: bool = False,
     limit: int = 30,
     offset: int = 0,
 ) -> tuple[int, list[dict[str, Any]]]:
@@ -342,36 +373,196 @@ async def search_drugs_portal(
         target_symbol=target_symbol,
         review_status=review_status,
         ai_pharma_only=ai_pharma_only,
+        scope=scope,
+        include_noise=include_noise,
     )
 
     total = await _count_subquery(session, stmt)
     ai_org_drug_subq = _ai_org_drug_subquery()
 
-    trial_cnt_sub = (
+    today = date.today()
+    cutoff_180d = today - timedelta(days=180)
+    cutoff_730d = today - timedelta(days=730)
+
+    is_primary_link = (
+        (trial_models.TrialDrug.study_role == TrialDrugRole.EXPERIMENTAL)
+        | (trial_models.TrialDrug.study_role.is_(None))
+    )
+
+    trial_stats_sub = (
         select(
-            trial_models.TrialDrug.drug_id,
-            func.count(trial_models.TrialDrug.id).label("trial_cnt"),
+            trial_models.TrialDrug.drug_id.label("drug_id"),
+            func.count(trial_models.TrialDrug.id).label("total_trials"),
+            func.coalesce(
+                func.sum(case((is_primary_link, 1), else_=0)),
+                0,
+            ).label("primary_trials"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            is_primary_link
+                            & (trial_models.ClinicalTrial.start_date >= cutoff_730d),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("recent_trials"),
+            func.max(
+                case(
+                    (is_primary_link, trial_models.ClinicalTrial.last_update_posted_date),
+                    else_=None,
+                )
+            ).label("latest_trial_date"),
+        )
+        .join(
+            trial_models.ClinicalTrial,
+            trial_models.ClinicalTrial.id == trial_models.TrialDrug.clinical_trial_id,
         )
         .group_by(trial_models.TrialDrug.drug_id)
         .subquery()
     )
+
+    event_stats_sub = (
+        select(
+            intelligence_models.RdEvent.drug_id.label("drug_id"),
+            func.coalesce(
+                func.sum(
+                    case((intelligence_models.RdEvent.event_date >= cutoff_180d, 1), else_=0)
+                ),
+                0,
+            ).label("recent_events"),
+            func.max(intelligence_models.RdEvent.event_date).label("latest_event_date"),
+        )
+        .where(intelligence_models.RdEvent.drug_id.is_not(None))
+        .group_by(intelligence_models.RdEvent.drug_id)
+        .subquery()
+    )
+
+    total_trials_col = func.coalesce(trial_stats_sub.c.total_trials, 0)
+    primary_trials_col = func.coalesce(trial_stats_sub.c.primary_trials, 0)
+    recent_trials_col = func.coalesce(trial_stats_sub.c.recent_trials, 0)
+    recent_events_col = func.coalesce(event_stats_sub.c.recent_events, 0)
+    latest_trial_col = trial_stats_sub.c.latest_trial_date
+    latest_event_col = event_stats_sub.c.latest_event_date
+
+    latest_activity_expr = case(
+        (latest_event_col.is_(None), latest_trial_col),
+        (latest_trial_col.is_(None), latest_event_col),
+        (latest_event_col >= latest_trial_col, latest_event_col),
+        else_=latest_trial_col,
+    )
+
+    role_weight = case(
+        (drug_models.Drug.drug_role == DrugRole.INNOVATIVE, 1.0),
+        (drug_models.Drug.drug_role == DrugRole.CHEMO_BACKBONE, 0.05),
+        (drug_models.Drug.drug_role == DrugRole.SUPPORTIVE, 0.02),
+        else_=0.0,
+    )
+    capped_primary = case(
+        (primary_trials_col > 50, 50.0),
+        else_=cast(primary_trials_col, Float),
+    )
+    phase_bonus = case(
+        (drug_models.Drug.highest_phase.in_(["PHASE3", "PHASE2/PHASE3"]), 15.0),
+        (drug_models.Drug.highest_phase.in_(["PHASE2", "PHASE1/PHASE2"]), 12.0),
+        (drug_models.Drug.highest_phase.in_(["PHASE1", "EARLY_PHASE1"]), 8.0),
+        (drug_models.Drug.highest_phase == "PRECLINICAL", 5.0),
+        else_=0.0,
+    )
+    modality_bonus = case(
+        (
+            drug_models.Drug.modality.in_(
+                [
+                    DrugModality.ADC,
+                    DrugModality.BISPECIFIC,
+                    DrugModality.PROTAC,
+                    DrugModality.CELL_THERAPY,
+                    DrugModality.NUCLEIC_ACID,
+                ]
+            ),
+            8.0,
+        ),
+        (
+            drug_models.Drug.modality.in_(
+                [DrugModality.MONOCLONAL_ANTIBODY, DrugModality.VACCINE]
+            ),
+            3.0,
+        ),
+        else_=0.0,
+    )
+    activity_score_expr = role_weight * (
+        cast(recent_events_col, Float) * 12.0
+        + cast(recent_trials_col, Float) * 4.0
+        + capped_primary * 0.5
+        + phase_bonus
+        + modality_bonus
+    )
+
+    if sort_by == DrugSortBy.LATEST_ACTIVITY:
+        order_clauses: list[Any] = [
+            desc(latest_activity_expr.is_not(None)),
+            desc(latest_activity_expr),
+            desc(activity_score_expr),
+            drug_models.Drug.id,
+        ]
+    elif sort_by == DrugSortBy.PRIMARY_TRIALS:
+        order_clauses = [
+            desc(primary_trials_col),
+            desc(total_trials_col),
+            drug_models.Drug.id,
+        ]
+    elif sort_by == DrugSortBy.TOTAL_TRIALS:
+        order_clauses = [desc(total_trials_col), drug_models.Drug.id]
+    elif sort_by == DrugSortBy.PHASE:
+        phase_rank_expr = case(
+            (drug_models.Drug.highest_phase == "PHASE3", 9),
+            (drug_models.Drug.highest_phase == "PHASE2/PHASE3", 8),
+            (drug_models.Drug.highest_phase == "PHASE2", 7),
+            (drug_models.Drug.highest_phase == "PHASE1/PHASE2", 6),
+            (drug_models.Drug.highest_phase == "PHASE1", 5),
+            (drug_models.Drug.highest_phase == "EARLY_PHASE1", 4),
+            (drug_models.Drug.highest_phase == "PRECLINICAL", 3),
+            (drug_models.Drug.highest_phase == "APPROVED", 2),
+            (drug_models.Drug.highest_phase == "PHASE4", 1),
+            else_=0,
+        )
+        order_clauses = [
+            desc(phase_rank_expr),
+            desc(activity_score_expr),
+            drug_models.Drug.id,
+        ]
+    else:
+        order_clauses = [
+            desc(activity_score_expr),
+            desc(recent_events_col),
+            desc(primary_trials_col),
+            drug_models.Drug.id,
+        ]
 
     filtered_sub = stmt.subquery()
     rows = (
         await session.execute(
             select(
                 drug_models.Drug,
-                func.coalesce(trial_cnt_sub.c.trial_cnt, 0).label("trial_cnt"),
+                total_trials_col.label("total_trials"),
+                primary_trials_col.label("primary_trials"),
+                recent_trials_col.label("recent_trials"),
+                recent_events_col.label("recent_events"),
+                latest_activity_expr.label("latest_activity_date"),
             )
             .join(filtered_sub, drug_models.Drug.id == filtered_sub.c.id)
-            .outerjoin(trial_cnt_sub, trial_cnt_sub.c.drug_id == drug_models.Drug.id)
-            .order_by(desc("trial_cnt"), drug_models.Drug.id)
+            .outerjoin(trial_stats_sub, trial_stats_sub.c.drug_id == drug_models.Drug.id)
+            .outerjoin(event_stats_sub, event_stats_sub.c.drug_id == drug_models.Drug.id)
+            .order_by(*order_clauses)
             .limit(limit)
             .offset(offset)
         )
     ).all()
 
-    page_drug_ids = [drug.id for drug, _ in rows]
+    page_drug_ids = [row[0].id for row in rows]
     targets_by_drug: dict[int, list[str]] = {did: [] for did in page_drug_ids}
     ai_org_drug_ids: set[int] = set()
     if page_drug_ids:
@@ -398,7 +589,7 @@ async def search_drugs_portal(
         )
 
     items = []
-    for drug, cnt in rows:
+    for drug, total_cnt, primary_cnt, recent_tr_cnt, recent_ev_cnt, latest_act in rows:
         is_ai = drug.is_ai_pharma or (drug.id in ai_org_drug_ids)
         tags = list(drug.ai_tags)
         if is_ai and "ai_pharma" not in tags:
@@ -406,7 +597,11 @@ async def search_drugs_portal(
         items.append(
             {
                 "drug": drug,
-                "trial_count": int(cnt),
+                "trial_count": int(total_cnt),
+                "primary_trial_count": int(primary_cnt),
+                "recent_trial_count": int(recent_tr_cnt),
+                "recent_event_count": int(recent_ev_cnt),
+                "latest_activity_date": latest_act,
                 "targets": targets_by_drug.get(drug.id, []),
                 "is_ai_pharma": is_ai,
                 "ai_tags": tags,
@@ -452,11 +647,20 @@ async def filtered_trial_stmt(
                         )
                     ).scalars()
                 )
-                stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
+                if matched_ids or not _has_cjk(cleaned):
+                    stmt = stmt.where(trial_models.ClinicalTrial.id.in_(matched_ids))
+                else:
+                    pattern = f"%{cleaned}%"
+                    stmt = stmt.where(
+                        trial_models.ClinicalTrial.brief_title.ilike(pattern)
+                        | trial_models.ClinicalTrial.zh_brief_title.ilike(pattern)
+                        | trial_models.ClinicalTrial.lead_sponsor_name.ilike(pattern)
+                    )
             else:
                 pattern = f"%{cleaned}%"
                 stmt = stmt.where(
                     trial_models.ClinicalTrial.brief_title.ilike(pattern)
+                    | trial_models.ClinicalTrial.zh_brief_title.ilike(pattern)
                     | trial_models.ClinicalTrial.lead_sponsor_name.ilike(pattern)
                 )
 
@@ -478,7 +682,8 @@ async def filtered_trial_stmt(
                 .where(
                     trial_models.TrialDrug.clinical_trial_id
                     == trial_models.ClinicalTrial.id,
-                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%"),
+                    drug_models.Drug.canonical_name.ilike(f"%{drug.strip()}%")
+                    | drug_models.Drug.zh_name.ilike(f"%{drug.strip()}%"),
                 )
             )
         )
@@ -588,7 +793,9 @@ async def list_radar_events_portal(
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
             intelligence_models.RdEvent.title.ilike(pattern)
+            | intelligence_models.RdEvent.en_title.ilike(pattern)
             | intelligence_models.RdEvent.zh_title.ilike(pattern)
+            | intelligence_models.RdEvent.en_summary.ilike(pattern)
             | intelligence_models.RdEvent.zh_summary.ilike(pattern)
         )
     if date_from is not None:
@@ -684,11 +891,26 @@ async def list_evidence_portal(
             )
             if matched_ids:
                 stmt = stmt.where(intelligence_models.EvidenceDoc.id.in_(matched_ids))
+            elif _has_cjk(q):
+                pattern = f"%{q.strip()}%"
+                stmt = stmt.where(
+                    intelligence_models.EvidenceDoc.title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.en_title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.zh_title.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.en_summary.ilike(pattern)
+                    | intelligence_models.EvidenceDoc.zh_summary.ilike(pattern)
+                )
             else:
                 return 0, []
         else:
             pattern = f"%{q.strip()}%"
-            stmt = stmt.where(intelligence_models.EvidenceDoc.title.ilike(pattern))
+            stmt = stmt.where(
+                intelligence_models.EvidenceDoc.title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.en_title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.zh_title.ilike(pattern)
+                | intelligence_models.EvidenceDoc.en_summary.ilike(pattern)
+                | intelligence_models.EvidenceDoc.zh_summary.ilike(pattern)
+            )
 
     if doc_type:
         stmt = stmt.where(intelligence_models.EvidenceDoc.doc_type == doc_type)
@@ -785,3 +1007,70 @@ async def update_drug_review_status(
     await session.commit()
     invalidate_dashboard_cache()
     return drug
+
+
+async def update_drug_translation(
+    session: AsyncSession,
+    drug_id: int,
+    *,
+    zh_name: str | None = None,
+    zh_description: str | None = None,
+    fields_set: set[str] | None = None,
+) -> drug_models.Drug:
+    """Manually override and ADMIN-lock localized fields for a drug."""
+    from src.intelligence.translator import I18nSource, with_i18n_source
+
+    drug = await session.get(drug_models.Drug, drug_id)
+    if drug is None:
+        raise DrugNotFoundException(drug_id)
+    provided = fields_set if fields_set is not None else {"zh_name", "zh_description"}
+    if "zh_name" in provided:
+        drug.zh_name = zh_name.strip() if zh_name and zh_name.strip() else None
+        drug.extra_meta = with_i18n_source(drug.extra_meta, "zh_name", I18nSource.ADMIN)
+    if "zh_description" in provided:
+        drug.zh_description = (
+            zh_description.strip() if zh_description and zh_description.strip() else None
+        )
+        drug.extra_meta = with_i18n_source(drug.extra_meta, "zh_description", I18nSource.ADMIN)
+    await session.commit()
+    await session.refresh(drug)
+    invalidate_dashboard_cache()
+    return drug
+
+
+async def update_event_translation(
+    session: AsyncSession,
+    event_id: int,
+    *,
+    zh_title: str | None = None,
+    zh_summary: str | None = None,
+    en_title: str | None = None,
+    en_summary: str | None = None,
+    fields_set: set[str] | None = None,
+) -> intelligence_models.RdEvent:
+    """Manually override and ADMIN-lock localized fields for an R&D radar event."""
+    from src.exceptions import NotFoundException
+    from src.intelligence.translator import I18nSource, with_i18n_source
+
+    event = await session.get(intelligence_models.RdEvent, event_id)
+    if event is None:
+        raise NotFoundException(f"R&D event {event_id} not found", error_code="EVENT_NOT_FOUND")
+    provided = (
+        fields_set
+        if fields_set is not None
+        else {"zh_title", "zh_summary", "en_title", "en_summary"}
+    )
+    field_values = {
+        "zh_title": zh_title,
+        "zh_summary": zh_summary,
+        "en_title": en_title,
+        "en_summary": en_summary,
+    }
+    for field, val in field_values.items():
+        if field in provided:
+            setattr(event, field, val.strip() if val and val.strip() else None)
+            event.extra_meta = with_i18n_source(event.extra_meta, field, I18nSource.ADMIN)
+    await session.commit()
+    await session.refresh(event)
+    invalidate_dashboard_cache()
+    return event

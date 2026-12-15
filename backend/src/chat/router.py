@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from src.chat import service as chat_service
 from src.chat.schemas import MAX_IMAGES_PER_REQUEST, ChatStatusResponse, ChatStreamRequest
 from src.exceptions import AppException, BadRequestException
+from src.i18n import Locale, LocaleDep
 from src.intelligence.config import intelligence_settings
 from src.portal.router import HttpClientDep
 
@@ -21,13 +22,15 @@ def _sse_event(payload: dict[str, object]) -> bytes:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-def _connection_error(exc: httpx.HTTPError) -> str:
-    return chat_service.connection_error_message(exc)
+def _connection_error(exc: httpx.HTTPError, *, locale: Locale = "zh") -> str:
+    return chat_service.connection_error_message(exc, locale=locale)
 
 
 async def _to_sse_stream(
     deltas: AsyncIterator[str],
     first: str | None,
+    *,
+    locale: Locale = "zh",
 ) -> AsyncIterator[bytes]:
     """Wrap text deltas as SSE frames; errors after the headers are sent become events."""
     try:
@@ -40,7 +43,7 @@ async def _to_sse_stream(
     except AppException as exc:
         yield _sse_event({"error": {"code": exc.error_code, "message": exc.message}})
     except httpx.HTTPError as exc:
-        error = {"code": "LLM_UPSTREAM_ERROR", "message": _connection_error(exc)}
+        error = {"code": "LLM_UPSTREAM_ERROR", "message": _connection_error(exc, locale=locale)}
         yield _sse_event({"error": error})
     finally:
         await deltas.aclose()
@@ -70,6 +73,7 @@ async def chat_status_endpoint() -> ChatStatusResponse:
 async def chat_stream_endpoint(
     payload: ChatStreamRequest,
     client: HttpClientDep,
+    request_locale: LocaleDep,
 ) -> StreamingResponse:
     if payload.messages[-1].role != "user":
         raise BadRequestException(
@@ -84,11 +88,15 @@ async def chat_stream_endpoint(
             error_code="TOO_MANY_IMAGES",
         )
 
+    effective_locale = (
+        payload.locale if "locale" in payload.model_fields_set else request_locale
+    )
     messages = [message.to_openai() for message in payload.messages]
     deltas = chat_service.stream_chat_completion(
         client,
         messages=messages,
         temperature=payload.temperature,
+        locale=effective_locale,
     )
     # Pull the first delta before responding so configuration and upstream errors
     # (bad key, unreachable host) still surface as regular HTTP errors.
@@ -96,13 +104,13 @@ async def chat_stream_endpoint(
         first = await anext(deltas, None)
     except httpx.HTTPError as exc:
         raise AppException(
-            message=_connection_error(exc),
+            message=_connection_error(exc, locale=effective_locale),
             status_code=status.HTTP_502_BAD_GATEWAY,
             error_code="LLM_UPSTREAM_ERROR",
         ) from exc
 
     return StreamingResponse(
-        _to_sse_stream(deltas, first),
+        _to_sse_stream(deltas, first, locale=effective_locale),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
     )

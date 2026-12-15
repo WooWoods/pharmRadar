@@ -1,5 +1,6 @@
 import { ChevronRight, Download, ExternalLink, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
@@ -12,22 +13,14 @@ import {
 } from '../components/ui/AsyncState';
 import { getPhaseVariant } from '../components/ui/statusVariants';
 import { useTrialDetail, useTrials } from '../hooks/usePharmQueries';
+import { formatDate, formatNumber, getModalityLabel, getOverallStatusLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 
 const PAGE_SIZE = 60;
 
-const TRIAL_STATUS_LABELS: Record<string, string> = {
-  RECRUITING: '招募中',
-  NOT_YET_RECRUITING: '尚未招募',
-  ACTIVE_NOT_RECRUITING: '停招随访',
-  COMPLETED: '已完成',
-  ENROLLING_BY_INVITATION: '受邀入组',
-  SUSPENDED: '已暂停',
-  TERMINATED: '已终止',
-  WITHDRAWN: '已撤回',
-  UNKNOWN: '未知',
-};
-
 export function TrialsPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialMode = location.pathname.endsWith('/diff') ? 'diff' : 'registry';
@@ -83,15 +76,16 @@ export function TrialsPage() {
     phase: phaseFilter || undefined,
     overall_status: statusFilter || undefined,
     has_results: hasResultsParam,
+    lang: locale,
   });
 
   return (
     <WorkbenchLayout
-      title="临床试验追踪与快照 Diff"
-      subtitle="ClinicalTrials.gov 肿瘤试验检索与字段级变更留痕"
+      title={t('trials.title')}
+      subtitle={t('trials.subtitle')}
       actions={
         <div className="flex items-center gap-2">
-          <div className="hidden sm:inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="试验视图切换">
+          <div className="hidden sm:inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('trials.viewSwitchAria')}>
             <button
               type="button"
               onClick={() => setMode('registry')}
@@ -99,7 +93,7 @@ export function TrialsPage() {
                 mode === 'registry' ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
               }`}
             >
-              全量试验检索
+              {t('trials.registryMode')}
             </button>
             <button
               type="button"
@@ -108,7 +102,7 @@ export function TrialsPage() {
                 mode === 'diff' ? 'bg-panel-white text-slate-ink border border-hairline-border' : 'text-slate-muted'
               }`}
             >
-              快照 Diff 追踪
+              {t('trials.diffMode')}
             </button>
           </div>
 
@@ -118,7 +112,7 @@ export function TrialsPage() {
             className="inline-flex items-center gap-1.5 bg-panel-white text-slate-ink px-3 py-1.5 rounded border border-hairline-border text-[13px] font-medium hover:bg-neutral-95 transition-colors duration-150 ease-out"
           >
             <Download className="w-4 h-4 text-slate-muted" strokeWidth={1.5} />
-            <span>导出 Excel</span>
+            <span>{t('common.exportExcel')}</span>
           </a>
         </div>
       }
@@ -131,7 +125,7 @@ export function TrialsPage() {
             id="trials-search"
             name="trials_search"
             type="search"
-            aria-label="搜索 NCT 编号前缀、试验标题或申办方"
+            aria-label={t('trials.searchAria')}
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
             onCompositionStart={() => setIsComposing(true)}
@@ -139,7 +133,7 @@ export function TrialsPage() {
               setIsComposing(false);
               setDebouncedQ(e.currentTarget.value.trim());
             }}
-            placeholder="搜索 NCT 编号前缀、试验标题或申办方..."
+            placeholder={t('trials.searchPlaceholder')}
             className="w-full pl-9 pr-3 py-1.5 rounded border border-hairline-border bg-lab-canvas text-[13px] text-slate-ink placeholder:text-slate-muted focus:border-deep-teal focus:outline-none"
           />
         </div>
@@ -147,12 +141,12 @@ export function TrialsPage() {
         <select
           id="trials-phase-filter"
           name="phase_filter"
-          aria-label="临床阶段筛选"
+          aria-label={t('trials.phaseAria')}
           value={phaseFilter}
           onChange={(e) => setPhaseFilter(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部阶段</option>
+          <option value="">{t('trials.allPhases')}</option>
           <option value="PHASE1">Phase I</option>
           <option value="PHASE2">Phase II</option>
           <option value="PHASE3">Phase III</option>
@@ -162,24 +156,24 @@ export function TrialsPage() {
         <select
           id="trials-status-filter"
           name="status_filter"
-          aria-label="招募状态筛选"
+          aria-label={t('trials.statusAria')}
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="rounded border border-hairline-border bg-lab-canvas py-1.5 pl-3 pr-8 text-[13px] text-slate-ink focus:border-deep-teal focus:outline-none"
         >
-          <option value="">全部招募状态</option>
-          <option value="RECRUITING">Recruiting</option>
-          <option value="ACTIVE_NOT_RECRUITING">Active, not recruiting</option>
-          <option value="COMPLETED">Completed</option>
-          <option value="SUSPENDED">Suspended</option>
-          <option value="TERMINATED">Terminated</option>
+          <option value="">{t('trials.allStatuses')}</option>
+          <option value="RECRUITING">{t('enums.overallStatus.RECRUITING')}</option>
+          <option value="ACTIVE_NOT_RECRUITING">{t('enums.overallStatus.ACTIVE_NOT_RECRUITING')}</option>
+          <option value="COMPLETED">{t('enums.overallStatus.COMPLETED')}</option>
+          <option value="SUSPENDED">{t('enums.overallStatus.SUSPENDED')}</option>
+          <option value="TERMINATED">{t('enums.overallStatus.TERMINATED')}</option>
         </select>
 
-        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label="结果公布筛选">
+        <div className="inline-flex items-center rounded border border-hairline-border bg-lab-canvas p-0.5" role="group" aria-label={t('trials.resultsAria')}>
           {[
-            { id: 'ALL' as const, label: '全部' },
-            { id: 'YES' as const, label: '已公布结果' },
-            { id: 'NO' as const, label: '未公布' },
+            { id: 'ALL' as const, label: t('trials.resultsAll') },
+            { id: 'YES' as const, label: t('trials.resultsYes') },
+            { id: 'NO' as const, label: t('trials.resultsNo') },
           ].map((opt) => (
             <button
               key={opt.id}
@@ -197,7 +191,10 @@ export function TrialsPage() {
         </div>
 
         <span className="text-[12px] text-slate-muted tabular-nums ml-auto">
-          显示 {items.length} / {trialsQuery.data?.total ?? 0} 项
+          {t('trials.countSummary', {
+            shown: formatNumber(items.length, locale),
+            total: formatNumber(trialsQuery.data?.total ?? 0, locale),
+          })}
         </span>
       </div>
 
@@ -214,27 +211,26 @@ export function TrialsPage() {
                 onRetry={() => void trialsQuery.refetch()}
               />
             ) : items.length === 0 ? (
-              <EmptyState title="未找到匹配的临床试验" />
+              <EmptyState title={t('trials.emptyTitle')} />
             ) : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full table-fixed text-left border-collapse">
                     <thead className="bg-lab-canvas border-b border-hairline-border">
                       <tr>
-                        <th scope="col" className="w-[116px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">NCT 编号</th>
-                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">试验标题与申办方</th>
-                        <th scope="col" className="w-[104px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">阶段</th>
-                        <th scope="col" className="w-[96px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">招募状态</th>
-                        <th scope="col" className="w-[68px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">入组</th>
-                        <th scope="col" className="hidden 2xl:table-cell w-[100px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">更新日期</th>
+                        <th scope="col" className="w-[116px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('trials.columns.nct')}</th>
+                        <th scope="col" className="px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('trials.columns.titleSponsor')}</th>
+                        <th scope="col" className="w-[104px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('trials.columns.phase')}</th>
+                        <th scope="col" className="w-[96px] px-3 py-2.5 text-[12px] font-medium text-slate-muted whitespace-nowrap">{t('trials.columns.status')}</th>
+                        <th scope="col" className="w-[68px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">{t('trials.columns.enrollment')}</th>
+                        <th scope="col" className="hidden 2xl:table-cell w-[100px] px-3 py-2.5 text-[12px] font-medium text-slate-muted text-right whitespace-nowrap">{t('trials.columns.updated')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-hairline-border">
                       {items.map((tr) => {
                         const active = activeNct === tr.nct_id;
-                        const statusLabel = tr.overall_status
-                          ? (TRIAL_STATUS_LABELS[tr.overall_status] ?? tr.overall_status)
-                          : '未知';
+                        const statusLabel = getOverallStatusLabel(t, tr.overall_status);
+                        const titleText = tr.display_title || (locale === 'zh' ? tr.zh_brief_title || tr.brief_title : tr.brief_title);
                         return (
                           <tr
                             key={tr.nct_id}
@@ -247,7 +243,7 @@ export function TrialsPage() {
                               {tr.nct_id}
                             </td>
                             <td className="px-3 py-2.5 min-w-0">
-                              <div className="text-[13px] font-medium text-slate-ink truncate">{tr.brief_title}</div>
+                              <div className="text-[13px] font-medium text-slate-ink truncate">{titleText}</div>
                               <div className="text-[12px] text-slate-muted truncate">{tr.lead_sponsor_name ?? '—'}</div>
                             </td>
                             <td className="px-3 py-2.5 text-[12px] truncate" title={tr.phase ?? undefined}>
@@ -260,10 +256,12 @@ export function TrialsPage() {
                               />
                             </td>
                             <td className="px-3 py-2.5 text-right font-mono text-[13px] tabular-nums whitespace-nowrap">
-                              {tr.enrollment_count ?? '—'}
+                              {tr.enrollment_count !== null && tr.enrollment_count !== undefined
+                                ? formatNumber(tr.enrollment_count, locale)
+                                : '—'}
                             </td>
                             <td className="hidden 2xl:table-cell px-3 py-2.5 text-right font-mono text-[13px] text-slate-muted tabular-nums whitespace-nowrap">
-                              {tr.last_update_posted_date ?? '—'}
+                              {formatDate(tr.last_update_posted_date, locale)}
                             </td>
                           </tr>
                         );
@@ -286,7 +284,7 @@ export function TrialsPage() {
         {/* Right Trial Detail & Changelog Inspector */}
         <aside className="w-full xl:w-[360px] 2xl:w-[400px] shrink-0 bg-panel-white border-t xl:border-t-0 xl:border-l border-hairline-border p-5 flex flex-col gap-5">
           {!activeNct ? (
-            <EmptyState title="未选中临床试验" description="点击左侧试验行即可查看详情与字段变更时间轴。" />
+            <EmptyState title={t('trials.drawer.unselectedTitle')} description={t('trials.drawer.unselectedDesc')} />
           ) : detailQuery.isLoading ? (
             <TableSkeleton rows={6} cols={2} />
           ) : detailQuery.isError ? (
@@ -299,7 +297,7 @@ export function TrialsPage() {
                     <span className="px-2 py-0.5 rounded bg-slate-ink text-on-deep-teal font-mono text-[12px] tabular-nums">
                       {detailQuery.data.nct_id}
                     </span>
-                    <StatusBadge label={detailQuery.data.phase ?? '未分期'} variant="teal" />
+                    <StatusBadge label={detailQuery.data.phase ?? t('common.unknownPhase')} variant="teal" />
                   </div>
                   <a
                     href={`https://clinicaltrials.gov/study/${detailQuery.data.nct_id}`}
@@ -307,12 +305,12 @@ export function TrialsPage() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[12px] font-medium text-deep-teal hover:underline"
                   >
-                    <span>原文</span>
+                    <span>{t('common.viewOriginal')}</span>
                     <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                   </a>
                 </div>
                 <h2 className="text-[15px] leading-[22px] font-semibold text-slate-ink">
-                  {detailQuery.data.brief_title}
+                  {detailQuery.data.display_title || detailQuery.data.brief_title}
                 </h2>
                 {detailQuery.data.official_title ? (
                   <p className="text-[12px] text-slate-muted line-clamp-3">{detailQuery.data.official_title}</p>
@@ -321,37 +319,37 @@ export function TrialsPage() {
 
               <dl className="grid grid-cols-2 border border-hairline-border rounded-lg divide-x divide-y divide-hairline-border bg-lab-canvas">
                 <div className="p-3">
-                  <dt className="text-[12px] text-slate-muted">主申办方</dt>
+                  <dt className="text-[12px] text-slate-muted">{t('trials.drawer.leadSponsor', { name: '' }).replace(/[:：]\s*$/, '')}</dt>
                   <dd className="text-[13px] font-medium text-slate-ink mt-0.5 truncate">
                     {detailQuery.data.lead_sponsor_name ?? '—'}
                   </dd>
                 </div>
                 <div className="p-3">
-                  <dt className="text-[12px] text-slate-muted">入组人数</dt>
+                  <dt className="text-[12px] text-slate-muted">{t('trials.drawer.enrollment')}</dt>
                   <dd className="font-mono text-[13px] font-medium text-slate-ink tabular-nums mt-0.5">
                     {detailQuery.data.enrollment_count ?? '—'}
                   </dd>
                 </div>
                 <div className="p-3">
-                  <dt className="text-[12px] text-slate-muted">主要完成日期</dt>
+                  <dt className="text-[12px] text-slate-muted">{t('trials.drawer.primaryCompletion')}</dt>
                   <dd className="font-mono text-[13px] font-medium text-slate-ink tabular-nums mt-0.5">
-                    {detailQuery.data.primary_completion_date ?? '—'}
+                    {formatDate(detailQuery.data.primary_completion_date, locale)}
                   </dd>
                 </div>
                 <div className="p-3">
-                  <dt className="text-[12px] text-slate-muted">最近更新</dt>
+                  <dt className="text-[12px] text-slate-muted">{t('trials.drawer.lastUpdated')}</dt>
                   <dd className="font-mono text-[13px] font-medium text-slate-ink tabular-nums mt-0.5">
-                    {detailQuery.data.last_update_posted_date ?? '—'}
+                    {formatDate(detailQuery.data.last_update_posted_date, locale)}
                   </dd>
                 </div>
               </dl>
 
               <section className="flex flex-col gap-2">
                 <h3 className="text-[13px] font-semibold text-slate-ink">
-                  关联抗癌药物 ({detailQuery.data.drugs.length})
+                  {t('trials.drawer.interventions')} ({detailQuery.data.drugs.length})
                 </h3>
                 {detailQuery.data.drugs.length === 0 ? (
-                  <p className="text-[13px] text-slate-muted">暂无关联药物</p>
+                  <p className="text-[13px] text-slate-muted">{t('drugs.drawer.noTargets').replace('靶点', '药物')}</p>
                 ) : (
                   <div className="border border-hairline-border rounded-lg divide-y divide-hairline-border">
                     {detailQuery.data.drugs.map((d) => (
@@ -361,9 +359,9 @@ export function TrialsPage() {
                         className="flex items-center justify-between px-3 py-2.5 hover:bg-lab-canvas transition-colors duration-150 ease-out"
                       >
                         <div>
-                          <div className="text-[13px] font-medium text-deep-teal">{d.canonical_name}</div>
+                          <div className="text-[13px] font-medium text-deep-teal">{d.display_name || d.canonical_name}</div>
                           <div className="text-[12px] text-slate-muted">
-                            {d.modality} · {d.intervention_name ?? '—'}
+                            {getModalityLabel(t, d.modality)} · {d.intervention_name ?? '—'}
                           </div>
                         </div>
                         <ChevronRight className="w-4 h-4 text-slate-muted" strokeWidth={1.5} />
@@ -375,16 +373,16 @@ export function TrialsPage() {
 
               <section className="flex flex-col gap-2">
                 <h3 className="text-[13px] font-semibold text-slate-ink">
-                  字段变更审计时间轴 ({detailQuery.data.changelogs.length})
+                  {t('trials.drawer.changelog', { count: detailQuery.data.changelogs.length })}
                 </h3>
                 {detailQuery.data.changelogs.length === 0 ? (
-                  <p className="text-[13px] text-slate-muted">首次入库后暂未检测到追踪字段变更</p>
+                  <p className="text-[13px] text-slate-muted">{t('trials.drawer.noChangelog')}</p>
                 ) : (
                   <div className="flex flex-col gap-3 border-l-2 border-deep-teal pl-3 ml-1">
                     {detailQuery.data.changelogs.map((log) => (
                       <div key={log.id} className="flex flex-col gap-1">
                         <span className="font-mono text-[12px] text-slate-muted tabular-nums">
-                          {log.detected_at.slice(0, 10)} · {log.field_name}
+                          {formatDate(log.detected_at, locale)} · {log.field_name}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
                           <span className="px-1.5 py-0.5 rounded bg-error-95 text-error-30 line-through">

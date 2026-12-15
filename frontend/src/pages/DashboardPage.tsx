@@ -1,25 +1,20 @@
 import { BarChart3, FileDown, FlaskConical, Target } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { getSeverityVariant } from '../components/ui/statusVariants';
-import { useDashboardOverview } from '../hooks/usePharmQueries';
-
-const MODALITY_LABELS: Record<string, string> = {
-  SMALL_MOLECULE: '小分子靶向',
-  MONOCLONAL_ANTIBODY: '单克隆抗体',
-  CELL_THERAPY: '细胞治疗',
-  VACCINE: '肿瘤疫苗',
-  BISPECIFIC: '双抗 / 多抗',
-  ADC: '偶联药物 (ADC)',
-  PROTAC: '蛋白降解剂',
-  NUCLEIC_ACID: '核酸药物',
-  OTHER: '其他',
-};
+import { useAdminAuth, useDashboardOverview } from '../hooks/usePharmQueries';
+import { formatDate, formatNumber, getEventTypeLabel, getModalityLabel } from '../i18n/formatters';
+import { useLocale } from '../i18n/localeContext';
 
 export function DashboardPage() {
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const overviewQuery = useDashboardOverview();
+  const adminAuthQuery = useAdminAuth();
+  const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
   const data = overviewQuery.data;
 
   const totalPhaseCount = Math.max(
@@ -28,33 +23,37 @@ export function DashboardPage() {
   );
 
   const kpis = [
-    { label: '抗癌药物主档', value: data ? data.counts.drug_count.toLocaleString('en-US') : '—', to: '/drugs' },
-    { label: '活跃肿瘤靶点', value: data ? data.counts.target_count.toLocaleString('en-US') : '—', to: '/targets' },
-    { label: '肿瘤临床试验', value: data ? data.counts.trial_count.toLocaleString('en-US') : '—', to: '/trials' },
-    { label: '雷达异动事件', value: data ? data.counts.event_count.toLocaleString('en-US') : '—', to: '/radar' },
-    { label: '监管获批记录', value: data ? data.counts.approval_count.toLocaleString('en-US') : '—', to: '/approvals' },
-    { label: '文献与待复核', value: data ? `${data.counts.evidence_count.toLocaleString('en-US')} / ${data.counts.pending_review_count}` : '—', to: '/admin' },
+    { label: t('dashboard.kpis.drugs'), value: data ? formatNumber(data.counts.drug_count, locale) : '—', to: '/drugs' },
+    { label: t('dashboard.kpis.targets'), value: data ? formatNumber(data.counts.target_count, locale) : '—', to: '/targets' },
+    { label: t('dashboard.kpis.trials'), value: data ? formatNumber(data.counts.trial_count, locale) : '—', to: '/trials' },
+    { label: t('dashboard.kpis.events'), value: data ? formatNumber(data.counts.event_count, locale) : '—', to: '/radar' },
+    { label: t('dashboard.kpis.approvals'), value: data ? formatNumber(data.counts.approval_count, locale) : '—', to: '/approvals' },
+    {
+      label: t('dashboard.kpis.evidencePending'),
+      value: data ? `${formatNumber(data.counts.evidence_count, locale)} / ${formatNumber(data.counts.pending_review_count, locale)}` : '—',
+      to: isAdmin ? '/admin' : '/evidence',
+    },
   ];
 
   return (
     <WorkbenchLayout
-      title="全球抗癌药研发态势概览"
-      subtitle="实时聚合药物管线、靶点热度、临床试验、监管获批与信源健康度"
+      title={t('dashboard.title')}
+      subtitle={t('dashboard.subtitle')}
       actions={
         <a
-          href={buildQueryUrl('/api/v1/reports/weekly.md', { days: 7 })}
+          href={buildQueryUrl('/api/v1/reports/weekly.md', { days: 7, lang: locale })}
           download
           className="inline-flex items-center gap-1.5 bg-deep-teal text-on-deep-teal px-3 py-1.5 rounded border border-deep-teal text-[13px] font-medium hover:bg-primary-40 transition-colors duration-150 ease-out"
         >
           <FileDown className="w-4 h-4" strokeWidth={1.5} />
-          <span>下载情报周报</span>
+          <span>{t('dashboard.downloadReport')}</span>
         </a>
       }
     >
       <main className="p-4 lg:p-6 flex flex-col gap-5">
         {/* 6-Column Core Asset KPI Strip */}
         <section
-          aria-label="核心资产大盘统计"
+          aria-label={t('dashboard.kpiStripAria')}
           className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 bg-panel-white border border-hairline-border rounded-lg divide-y md:divide-y-0 md:divide-x divide-hairline-border"
         >
           {kpis.map((item) => (
@@ -87,11 +86,11 @@ export function DashboardPage() {
                 <header className="flex items-center justify-between border-b border-hairline-border pb-3">
                   <div className="flex items-center gap-2">
                     <BarChart3 className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
-                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">临床阶段分布</h2>
+                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('dashboard.phaseDist')}</h2>
                   </div>
                 </header>
                 {data.phase_dist.length === 0 ? (
-                  <EmptyState title="暂无阶段统计" />
+                  <EmptyState title={t('dashboard.noPhaseDist')} />
                 ) : (
                   <div className="flex flex-col gap-3">
                     {data.phase_dist.map((item) => {
@@ -101,7 +100,7 @@ export function DashboardPage() {
                           <div className="flex items-center justify-between text-[13px]">
                             <span className="font-medium text-slate-ink">{item.name}</span>
                             <span className="font-mono text-slate-muted tabular-nums">
-                              {item.value.toLocaleString('en-US')} ({pct}%)
+                              {formatNumber(item.value, locale)} ({pct}%)
                             </span>
                           </div>
                           <div className="w-full h-2 rounded-full bg-lab-canvas border border-hairline-border overflow-hidden">
@@ -121,14 +120,14 @@ export function DashboardPage() {
                 <header className="flex items-center justify-between border-b border-hairline-border pb-3">
                   <div className="flex items-center gap-2">
                     <FlaskConical className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
-                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">药物模态分布</h2>
+                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('dashboard.modalityDist')}</h2>
                   </div>
                   <Link to="/drugs" className="text-[13px] font-medium text-deep-teal hover:underline">
-                    管线库 ↗
+                    {t('dashboard.pipelineLink')}
                   </Link>
                 </header>
                 {data.modality_dist.length === 0 ? (
-                  <EmptyState title="暂无模态统计" />
+                  <EmptyState title={t('dashboard.noModalityDist')} />
                 ) : (
                   <div className="grid grid-cols-2 gap-3">
                     {data.modality_dist.map((item) => (
@@ -138,10 +137,10 @@ export function DashboardPage() {
                         className="p-3 rounded bg-lab-canvas border border-hairline-border hover:border-deep-teal flex flex-col gap-1 transition-colors duration-150 ease-out"
                       >
                         <span className="text-[12px] text-slate-muted leading-snug" title={item.name}>
-                          {MODALITY_LABELS[item.name] ?? item.name}
+                          {getModalityLabel(t, item.name)}
                         </span>
                         <span className="text-[16px] font-semibold text-slate-ink font-mono tabular-nums">
-                          {item.value.toLocaleString('en-US')}
+                          {formatNumber(item.value, locale)}
                         </span>
                       </Link>
                     ))}
@@ -153,14 +152,14 @@ export function DashboardPage() {
                 <header className="flex items-center justify-between border-b border-hairline-border pb-3">
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-deep-teal" strokeWidth={1.5} />
-                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">热门肿瘤靶点 Top 12</h2>
+                    <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('dashboard.topTargets')}</h2>
                   </div>
                   <Link to="/targets" className="text-[13px] font-medium text-deep-teal hover:underline">
-                    格局图 ↗
+                    {t('dashboard.targetsLink')}
                   </Link>
                 </header>
                 {data.top_targets.length === 0 ? (
-                  <EmptyState title="暂无靶点统计" />
+                  <EmptyState title={t('dashboard.noTargets')} />
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {data.top_targets.map((tgt) => (
@@ -182,26 +181,28 @@ export function DashboardPage() {
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-7 bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
                 <div className="px-5 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
-                  <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">近期重大突破与风险预警</h2>
+                  <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('dashboard.recentEvents')}</h2>
                   <Link to="/radar" className="text-[13px] font-medium text-deep-teal hover:underline">
-                    进入雷达 ↗
+                    {t('dashboard.radarLink')}
                   </Link>
                 </div>
                 {data.recent_events.length === 0 ? (
-                  <EmptyState title="暂无雷达事件" />
+                  <EmptyState title={t('dashboard.noEvents')} />
                 ) : (
                   <ul className="divide-y divide-hairline-border">
                     {data.recent_events.map((ev) => (
                       <li key={ev.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-lab-canvas">
                         <div className="min-w-0 flex flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <StatusBadge label={`${ev.event_type} · ${ev.severity}`} variant={getSeverityVariant(ev.severity)} />
+                            <StatusBadge label={`${getEventTypeLabel(t, ev.event_type)} · ${ev.severity}`} variant={getSeverityVariant(ev.severity)} />
                             <StatusBadge label={ev.evidence_tier} variant="neutral" />
                           </div>
-                          <p className="text-[14px] font-medium text-slate-ink truncate">{ev.zh_title || ev.title}</p>
+                          <p className="text-[14px] font-medium text-slate-ink truncate">
+                            {ev.display_title || (locale === 'zh' ? ev.zh_title || ev.title : ev.en_title || ev.title)}
+                          </p>
                         </div>
                         <span className="font-mono text-[13px] text-slate-muted tabular-nums shrink-0">
-                          {ev.event_date ?? ev.updated_at.slice(0, 10)}
+                          {formatDate(ev.event_date ?? ev.updated_at, locale)}
                         </span>
                       </li>
                     ))}
@@ -211,28 +212,32 @@ export function DashboardPage() {
 
               <div className="lg:col-span-5 bg-panel-white border border-hairline-border rounded-lg overflow-hidden">
                 <div className="px-5 py-3 border-b border-hairline-border bg-light-surface-variant flex items-center justify-between">
-                  <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">核心信源健康度</h2>
-                  <Link to="/admin" className="text-[13px] font-medium text-deep-teal hover:underline">
-                    采集台 ↗
-                  </Link>
+                  <h2 className="text-[16px] leading-[24px] font-semibold text-slate-ink">{t('dashboard.sourceHealth')}</h2>
+                  {isAdmin ? (
+                    <Link to="/admin" className="text-[13px] font-medium text-deep-teal hover:underline">
+                      {t('dashboard.adminLink')}
+                    </Link>
+                  ) : null}
                 </div>
                 {data.source_health.length === 0 ? (
-                  <EmptyState title="暂无已启用信源" />
+                  <EmptyState title={t('dashboard.noSources')} />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead className="bg-lab-canvas border-b border-hairline-border">
                         <tr>
-                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">信源</th>
-                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">级别</th>
-                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">最近状态</th>
-                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted text-right">拉取数</th>
+                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">{t('dashboard.table.source')}</th>
+                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">{t('dashboard.table.level')}</th>
+                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted">{t('dashboard.table.status')}</th>
+                          <th scope="col" className="px-4 py-2 text-[12px] font-medium text-slate-muted text-right">{t('dashboard.table.fetched')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-hairline-border">
                         {data.source_health.map((src) => (
                           <tr key={src.code} className="hover:bg-lab-canvas">
-                            <td className="px-4 py-2 text-[13px] font-medium text-slate-ink">{src.name}</td>
+                            <td className="px-4 py-2 text-[13px] font-medium text-slate-ink">
+                              {src.display_name || (locale === 'en' ? src.en_name || src.name : src.name)}
+                            </td>
                             <td className="px-4 py-2 font-mono text-[12px] text-slate-muted">{src.collection_level}</td>
                             <td className="px-4 py-2">
                               <StatusBadge
@@ -249,7 +254,7 @@ export function DashboardPage() {
                               />
                             </td>
                             <td className="px-4 py-2 text-right font-mono text-[13px] tabular-nums">
-                              {src.latest_fetched}
+                              {formatNumber(src.latest_fetched, locale)}
                             </td>
                           </tr>
                         ))}

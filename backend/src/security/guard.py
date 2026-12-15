@@ -319,6 +319,8 @@ class SecurityGuard:
 
     @staticmethod
     def _is_sensitive_endpoint(path: str, query_string: str) -> bool:
+        if path == "/api/v1/auth/admin/login":
+            return True
         if "/export" in path:
             return True
         if not query_string:

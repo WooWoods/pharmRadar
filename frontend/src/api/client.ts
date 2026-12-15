@@ -1,4 +1,5 @@
 import { z, type ZodType, type ZodTypeDef } from 'zod';
+import { getStoredLocale } from '../i18n/localeContext';
 import { ApiErrorResponseSchema } from '../types/api';
 
 const ValidationErrorResponseSchema = z.object({
@@ -78,7 +79,11 @@ export async function apiGet<T>(
 ): Promise<T> {
   const url = buildQueryUrl(path, params);
   const response = await fetch(url, {
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      'Accept-Language': getStoredLocale(),
+    },
   });
 
   if (!response.ok) {
@@ -95,7 +100,11 @@ export async function apiDelete<T>(
 ): Promise<T> {
   const response = await fetch(buildApiUrl(path), {
     method: 'DELETE',
-    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    headers: {
+      Accept: 'application/json',
+      'Accept-Language': getStoredLocale(),
+    },
   });
 
   if (!response.ok) {
@@ -114,9 +123,11 @@ export async function apiSend<T>(
 ): Promise<T> {
   const response = await fetch(buildApiUrl(path), {
     method,
+    credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      'Accept-Language': getStoredLocale(),
     },
     body: JSON.stringify(body),
   });

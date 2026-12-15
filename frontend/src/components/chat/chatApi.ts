@@ -1,4 +1,5 @@
 import { buildApiUrl } from '../../api/client';
+import { getStoredLocale, type Locale } from '../../i18n/localeContext';
 import type { RequestMessage } from './requestMessages';
 
 export const CHAT_STREAM_PATH = '/api/v1/chat/stream';
@@ -16,6 +17,7 @@ export class ChatStreamError extends Error {
 export interface StreamChatParams {
   messages: RequestMessage[];
   temperature: number;
+  locale?: Locale;
   signal: AbortSignal;
   onDelta: (delta: string) => void;
 }
@@ -79,13 +81,18 @@ function readFrame(frame: string, onDelta: (delta: string) => void): boolean {
 export async function streamChat({
   messages,
   temperature,
+  locale,
   signal,
   onDelta,
 }: StreamChatParams): Promise<void> {
+  const effectiveLocale = locale ?? getStoredLocale();
   const response = await fetch(buildApiUrl(CHAT_STREAM_PATH), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages, temperature }),
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': effectiveLocale,
+    },
+    body: JSON.stringify({ messages, temperature, locale: effectiveLocale }),
     signal,
   });
 

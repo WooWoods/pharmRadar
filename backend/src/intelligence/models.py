@@ -33,8 +33,10 @@ class EvidenceDoc(Base):
     source_name: Mapped[str] = mapped_column(String(128), nullable=False)
     external_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    en_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     zh_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    en_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     zh_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -94,7 +96,9 @@ class RdEvent(TimestampMixin, Base):
         nullable=False,
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    en_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     zh_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    en_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     zh_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     event_date: Mapped[date | None] = mapped_column(Date, index=True, nullable=True)
     drug_id: Mapped[int | None] = mapped_column(

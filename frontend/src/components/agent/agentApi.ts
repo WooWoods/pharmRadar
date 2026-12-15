@@ -1,4 +1,5 @@
 import { buildApiUrl } from '../../api/client';
+import { getStoredLocale, type Locale } from '../../i18n/localeContext';
 import type { AgentEvent, AgentMessage } from './types';
 
 export const AGENT_RUN_PATH = '/api/v1/agent/run';
@@ -15,6 +16,7 @@ export class AgentStreamError extends Error {
 
 export interface RunAgentParams {
   messages: AgentMessage[];
+  locale?: Locale;
   signal: AbortSignal;
   onEvent: (event: AgentEvent) => void;
 }
@@ -68,11 +70,15 @@ function readFrame(frame: string, onEvent: (event: AgentEvent) => void): boolean
  * `AgentStreamError` on HTTP failures or a cut-off stream, or with an
  * `AbortError` when the signal is aborted.
  */
-export async function runAgent({ messages, signal, onEvent }: RunAgentParams): Promise<void> {
+export async function runAgent({ messages, locale, signal, onEvent }: RunAgentParams): Promise<void> {
+  const effectiveLocale = locale ?? getStoredLocale();
   const response = await fetch(buildApiUrl(AGENT_RUN_PATH), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': effectiveLocale,
+    },
+    body: JSON.stringify({ messages, locale: effectiveLocale }),
     signal,
   });
 

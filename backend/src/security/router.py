@@ -1,14 +1,26 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
 
 from src.database import DbDep
 from src.exceptions import AppException
 from src.security import service as security_service
+from src.security.auth import (
+    AdminPrincipal,
+    clear_admin_session_cookie,
+    create_admin_session_token,
+    get_optional_admin,
+    is_admin_password_configured,
+    require_admin,
+    set_admin_session_cookie,
+    verify_admin_credentials,
+)
 from src.security.config import security_settings
 from src.security.guard import security_guard
 from src.security.schemas import (
+    AdminAuthStatusResponse,
+    AdminLoginRequest,
     IpBanCreateRequest,
     IpBlacklistListResponse,
     IpBlacklistOut,
@@ -31,24 +43,103 @@ ROBOTS_TXT_BODY = "\n".join(
 )
 
 
-def _verify_admin_token(
-    x_admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
-) -> None:
-    expected = security_settings.ADMIN_TOKEN.strip()
-    if expected and x_admin_token != expected:
-        raise AppException(
-            message="Valid X-Admin-Token header is required for security administration.",
-            status_code=status.HTTP_403_FORBIDDEN,
-            error_code="ADMIN_AUTH_REQUIRED",
-        )
-
-
 public_router = APIRouter(tags=["security"])
+auth_router = APIRouter(prefix="/api/v1/auth/admin", tags=["auth"])
 router = APIRouter(
     prefix="/api/v1/admin/security",
     tags=["security"],
-    dependencies=[Depends(_verify_admin_token)],
+    dependencies=[Depends(require_admin)],
 )
+
+
+@auth_router.get(
+    "/me",
+    summary="Get current administrator authentication status",
+)
+async def get_admin_auth_status(
+    principal: Annotated[AdminPrincipal | None, Depends(get_optional_admin)],
+) -> AdminAuthStatusResponse:
+    """Return whether the caller currently holds a valid admin session or token."""
+    return AdminAuthStatusResponse(
+        authenticated=principal is not None,
+        username=principal.username if principal else None,
+        role="admin" if principal else None,
+        configured=is_admin_password_configured(),
+    )
+
+
+@auth_router.post(
+    "/login",
+    summary="Sign in as administrator",
+)
+async def login_admin(
+    request: Request,
+    response: Response,
+    payload: AdminLoginRequest,
+) -> AdminAuthStatusResponse:
+    """Verify administrator credentials and issue an HttpOnly signed session cookie."""
+    if not is_admin_password_configured():
+        raise AppException(
+            message="服务端尚未配置管理员密码（SECURITY_ADMIN_PASSWORD）。",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            error_code="ADMIN_AUTH_NOT_CONFIGURED",
+        )
+
+    actor_ip = security_guard.extract_client_ip(
+        request.scope,
+        {k.lower(): v for k, v in request.headers.items()},
+    )
+    user_agent = request.headers.get("user-agent")
+
+    if not verify_admin_credentials(payload.username, payload.password):
+        await security_guard.record_event(
+            ip_address=actor_ip,
+            event_type="ADMIN_LOGIN_FAILED",
+            action="BLOCKED",
+            path=request.url.path,
+            method=request.method,
+            user_agent=user_agent,
+            detail=f"Failed admin login attempt for username={payload.username.strip()}",
+        )
+        raise AppException(
+            message="管理员账号或密码错误。",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            error_code="INVALID_CREDENTIALS",
+        )
+
+    username = security_settings.ADMIN_USERNAME.strip()
+    token = create_admin_session_token(username)
+    set_admin_session_cookie(response, token)
+    await security_guard.record_event(
+        ip_address=actor_ip,
+        event_type="ADMIN_LOGIN_SUCCESS",
+        action="ALLOWED",
+        path=request.url.path,
+        method=request.method,
+        user_agent=user_agent,
+        detail=f"Admin login succeeded for username={username}",
+    )
+    return AdminAuthStatusResponse(
+        authenticated=True,
+        username=username,
+        role="admin",
+        configured=True,
+    )
+
+
+@auth_router.post(
+    "/logout",
+    summary="Sign out administrator",
+)
+async def logout_admin(response: Response) -> AdminAuthStatusResponse:
+    """Clear the administrator session cookie."""
+    clear_admin_session_cookie(response)
+    return AdminAuthStatusResponse(
+        authenticated=False,
+        username=None,
+        role=None,
+        configured=is_admin_password_configured(),
+    )
 
 
 @public_router.get(

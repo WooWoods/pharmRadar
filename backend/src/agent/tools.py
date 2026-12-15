@@ -16,7 +16,8 @@ from src.agent.config import agent_settings
 from src.approvals import models as approval_models
 from src.drugs import models as drug_models
 from src.drugs import service as drug_service
-from src.drugs.constants import DrugModality, ReviewStatus
+from src.drugs.constants import DrugModality, DrugSortBy, ReviewStatus
+from src.i18n import DEFAULT_LOCALE, Locale, pick_required_text
 from src.portal import service as portal_service
 from src.trials import models as trial_models
 
@@ -195,11 +196,17 @@ async def _target_coverage(session: AsyncSession) -> str:
 async def _search_drugs(session: AsyncSession, args: dict[str, Any]) -> ToolResult:
     filters = _drug_filters(args)
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=MAX_TOOL_LIMIT)
-    total, items = await portal_service.search_drugs_portal(session, limit=limit, **filters)
+    total, items = await portal_service.search_drugs_portal(
+        session,
+        sort_by=DrugSortBy.TOTAL_TRIALS,
+        limit=limit,
+        **filters,
+    )
     rows = [
         {
             "id": item["drug"].id,
             "canonical_name": item["drug"].canonical_name,
+            "zh_name": item["drug"].zh_name,
             "modality": item["drug"].modality,
             "highest_phase": item["drug"].highest_phase,
             "review_status": item["drug"].review_status,
@@ -358,7 +365,12 @@ async def _get_drug_profile(session: AsyncSession, args: dict[str, Any]) -> Tool
             ).scalars()
         )
     else:
-        _, items = await portal_service.search_drugs_portal(session, q=name, limit=1)
+        _, items = await portal_service.search_drugs_portal(
+            session,
+            q=name,
+            sort_by=DrugSortBy.TOTAL_TRIALS,
+            limit=1,
+        )
         if not items:
             raise ToolError(f"未找到名为 {name} 的药物")
         item = items[0]
@@ -519,6 +531,7 @@ async def _search_trials(session: AsyncSession, args: dict[str, Any]) -> ToolRes
         {
             "nct_id": trial.nct_id,
             "brief_title": trial.brief_title[:120],
+            "zh_brief_title": trial.zh_brief_title[:120] if trial.zh_brief_title else None,
             "phase": trial.phase,
             "overall_status": trial.overall_status,
             "has_results": trial.has_results,
@@ -939,3 +952,86 @@ def tool_schemas() -> list[dict[str, Any]]:
 def max_rows() -> int:
     """Row cap shared by tool results and table artifacts."""
     return agent_settings.agent_max_rows
+
+
+_EN_COLUMN_LABELS: dict[str, str] = {
+    "药物": "Drug",
+    "模态": "Modality",
+    "最高阶段": "Highest Phase",
+    "复核状态": "Review Status",
+    "AI 药企": "AI Pharma",
+    "是否 AI 药企": "AI Pharma",
+    "试验数": "Trials",
+    "靶点": "Targets",
+    "药物数": "Drugs",
+    "NCT 编号": "NCT ID",
+    "标题": "Title",
+    "阶段": "Phase",
+    "状态": "Status",
+    "有结果": "Has Results",
+    "是否有结果": "Has Results",
+    "入组数": "Enrollment",
+    "开始日期": "Start Date",
+    "开始年份": "Start Year",
+    "申办方": "Sponsor",
+    "批准机构": "Agency",
+    "获批数": "Approvals",
+    "靶点符号": "Target Symbol",
+    "名称": "Name",
+}
+
+
+def localize_tool_result(result: ToolResult, locale: Locale = DEFAULT_LOCALE) -> ToolResult:
+    """Apply locale-specific display values and column labels to a ToolResult."""
+    localized_columns = (
+        [
+            ToolColumn(col.key, _EN_COLUMN_LABELS.get(col.label, col.label), col.align)
+            for col in result.columns
+        ]
+        if locale == "en"
+        else result.columns
+    )
+    localized_rows: list[dict[str, Any]] = []
+    for row in result.rows:
+        updated = dict(row)
+        if "canonical_name" in updated:
+            updated["display_name"] = pick_required_text(
+                locale,
+                zh=updated.get("zh_name") if isinstance(updated.get("zh_name"), str) else None,
+                en=str(updated["canonical_name"]),
+                fallback=str(updated["canonical_name"]),
+            )
+            if locale == "zh" and updated.get("zh_name"):
+                updated["canonical_name"] = updated["zh_name"]
+        if "brief_title" in updated:
+            updated["brief_title"] = pick_required_text(
+                locale,
+                zh=updated.get("zh_brief_title")
+                if isinstance(updated.get("zh_brief_title"), str)
+                else None,
+                en=str(updated["brief_title"]),
+                fallback=str(updated["brief_title"]),
+            )
+        updated.pop("zh_name", None)
+        updated.pop("zh_brief_title", None)
+        localized_rows.append(updated)
+    return ToolResult(
+        ref=result.ref,
+        tool=result.tool,
+        columns=localized_columns,
+        rows=localized_rows,
+        note=result.note,
+        total=result.total,
+    )
+
+
+async def execute_tool(
+    spec: ToolSpec,
+    session: AsyncSession,
+    args: dict[str, Any],
+    *,
+    locale: Locale = DEFAULT_LOCALE,
+) -> ToolResult:
+    """Run a tool handler and localize its result for the requested locale."""
+    result = await spec.handler(session, args)
+    return localize_tool_result(result, locale=locale)

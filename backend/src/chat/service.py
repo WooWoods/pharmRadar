@@ -6,6 +6,7 @@ import httpx
 from fastapi import status
 
 from src.exceptions import AppException, BadRequestException
+from src.i18n import DEFAULT_LOCALE, Locale
 from src.intelligence.config import IntelligenceSettings, intelligence_settings
 
 _DONE_SENTINEL = "[DONE]"
@@ -37,9 +38,14 @@ def upstream_error(message: str) -> AppException:
     )
 
 
-def connection_error_message(exc: httpx.HTTPError) -> str:
+def connection_error_message(exc: httpx.HTTPError, *, locale: Locale = DEFAULT_LOCALE) -> str:
     """User-facing message for a failed upstream connection; the exception text is often empty."""
     detail = str(exc).strip()
+    if locale == "en":
+        return (
+            f"Unable to connect to LLM upstream ({type(exc).__name__}): "
+            "check openai_baseurl and network" + (f", {detail}" if detail else "")
+        )
     return (
         f"无法连接 LLM 上游服务（{type(exc).__name__}）：请检查 openai_baseurl 和网络"
         + (f"，{detail}" if detail else "")
@@ -79,11 +85,32 @@ def _parse_sse_line(line: str) -> str | None:
     return content if isinstance(content, str) and content else None
 
 
+def _apply_locale_instruction(
+    messages: list[dict[str, Any]],
+    locale: Locale,
+) -> list[dict[str, Any]]:
+    if locale != "en":
+        return messages
+    directive = (
+        "Language requirement: Respond in clear, professional English "
+        "for oncology R&D intelligence."
+    )
+    if messages and messages[0].get("role") == "system":
+        sys_content = messages[0].get("content")
+        if isinstance(sys_content, str):
+            updated = dict(messages[0])
+            updated["content"] = f"{sys_content.rstrip()}\n\n{directive}"
+            return [updated, *messages[1:]]
+        return [*messages, {"role": "system", "content": directive}]
+    return [{"role": "system", "content": directive}, *messages]
+
+
 async def stream_chat_completion(
     client: httpx.AsyncClient,
     *,
     messages: list[dict[str, Any]],
     temperature: float,
+    locale: Locale = DEFAULT_LOCALE,
     settings_override: IntelligenceSettings | None = None,
 ) -> AsyncIterator[str]:
     """Yield assistant text deltas from the configured OpenAI-compatible endpoint."""
@@ -99,7 +126,7 @@ async def stream_chat_completion(
         "model": cfg.model,
         "temperature": temperature,
         "stream": True,
-        "messages": messages,
+        "messages": _apply_locale_instruction(messages, locale),
     }
     headers = {
         "Authorization": f"Bearer {cfg.openai_apikey}",

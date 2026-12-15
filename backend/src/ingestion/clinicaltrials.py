@@ -45,6 +45,9 @@ RESPONSE_FIELDS = "|".join(
         "InterventionType",
         "InterventionName",
         "InterventionOtherName",
+        "ArmGroupLabel",
+        "ArmGroupType",
+        "InterventionArmGroupLabel",
         "Condition",
         "PrimaryOutcomeMeasure",
         "LocationCountry",
@@ -99,13 +102,27 @@ def parse_study(study: dict[str, Any]) -> trial_service.TrialRecord | None:
     design = protocol.get("designModule", {})
     phases = [p for p in design.get("phases", []) if p != "NA"]
 
+    arms_module = protocol.get("armsInterventionsModule", {})
+    arm_type_by_label: dict[str, str] = {
+        str(arm["label"]): str(arm["type"])
+        for arm in arms_module.get("armGroups", [])
+        if isinstance(arm, dict) and arm.get("label") and arm.get("type")
+    }
     interventions = [
         {
             "type": item.get("type"),
             "name": item.get("name"),
             "other_names": item.get("otherNames", []),
+            "arm_types": sorted(
+                {
+                    arm_type_by_label[lbl]
+                    for lbl in (item.get("armGroupLabels") or [])
+                    if lbl in arm_type_by_label
+                }
+            ),
+            **({"description": item["description"]} if item.get("description") else {}),
         }
-        for item in protocol.get("armsInterventionsModule", {}).get("interventions", [])
+        for item in arms_module.get("interventions", [])
     ]
     outcomes = [
         {"measure": item.get("measure")}
