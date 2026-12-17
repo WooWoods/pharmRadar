@@ -275,3 +275,21 @@ wrangler pages deploy dist --project-name pharmradar --branch main
   - `EC2_SSH_PORT`：`22`（可选，默认 `22`）
 - **Repository variables**：
   - `VITE_GA_MEASUREMENT_ID`：Google Analytics Measurement ID（如 `G-NY87NWNRCX`）
+
+### 4. 每日自动增量扫描（systemd timer）
+
+使用 [pharmradar-sync-daily.service](../deploy/systemd/pharmradar-sync-daily.service) 和 [pharmradar-sync-daily.timer](../deploy/systemd/pharmradar-sync-daily.timer)，每天凌晨 **04:00 北京时间（20:00 UTC）** 自动执行一次 `python -m src.cli sync daily`（限制单次内存上限 `768M` 与低 I/O 优先级，避免影响线上 API）：
+
+```bash
+sudo cp /opt/pharmRadar/deploy/systemd/pharmradar-sync-daily.service /etc/systemd/system/
+sudo cp /opt/pharmRadar/deploy/systemd/pharmradar-sync-daily.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pharmradar-sync-daily.timer
+
+# 查看下次触发时间
+systemctl list-timers pharmradar-sync-daily.timer
+
+# 如需立即手动触发一次并查看日志
+sudo systemctl start pharmradar-sync-daily.service
+sudo journalctl -u pharmradar-sync-daily -n 50 --no-pager
+```

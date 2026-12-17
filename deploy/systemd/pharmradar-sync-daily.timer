@@ -1,0 +1,11 @@
+[Unit]
+Description=Run PharmRadar Daily Incremental Sync at 04:00 CST (20:00 UTC)
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 UTC
+RandomizedDelaySec=5m
+Persistent=true
+Unit=pharmradar-sync-daily.service
+
+[Install]
+WantedBy=timers.target

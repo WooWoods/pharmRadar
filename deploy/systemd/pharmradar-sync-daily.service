@@ -1,0 +1,19 @@
+[Unit]
+Description=PharmRadar Daily Incremental Intelligence Sync
+After=network-online.target pharmradar-backend.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pharmradar
+Group=pharmradar
+WorkingDirectory=/opt/pharmRadar/backend
+EnvironmentFile=/opt/pharmRadar/backend/.env
+ExecStart=/opt/pharmRadar/backend/.venv/bin/python -m src.cli sync daily
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryMax=768M
+TimeoutStartSec=45min
+NoNewPrivileges=true
+PrivateTmp=true
