@@ -120,7 +120,7 @@ sudo nginx -t && sudo systemctl reload nginx
 1. 安装 `litestream` 到 `/usr/local/bin/litestream`（从官方 Release 下载对应架构二进制）。
 2. 配置 `/etc/litestream.yml`（模板见 [litestream.yml.example](../deploy/litestream/litestream.yml.example)）与 `/etc/litestream.env`：
    ```bash
-   sudo cp /opt/pharm_intelligence/deploy/litestream/litestream.yml.example /etc/litestream.yml
+   sudo cp /opt/pharmRadar/deploy/litestream/litestream.yml.example /etc/litestream.yml
    sudo sed -i 's/<CLOUDFLARE_ACCOUNT_ID>/你的AccountID/' /etc/litestream.yml
 
    sudo tee /etc/litestream.env >/dev/null <<'EOF'
@@ -131,7 +131,7 @@ sudo nginx -t && sudo systemctl reload nginx
    ```
 3. 启动服务（见 [litestream.service](../deploy/systemd/litestream.service)）：
    ```bash
-   sudo cp /opt/pharm_intelligence/deploy/systemd/litestream.service /etc/systemd/system/
+   sudo cp /opt/pharmRadar/deploy/systemd/litestream.service /etc/systemd/system/
    sudo systemctl daemon-reload
    sudo systemctl enable --now litestream
    ```
@@ -139,8 +139,8 @@ sudo nginx -t && sudo systemctl reload nginx
    ```bash
    sudo systemctl stop pharmradar-backend
    set -a && source /etc/litestream.env && set +a
-   litestream restore -config /etc/litestream.yml -o /opt/pharm_intelligence/backend/data/pharm_intelligence.db.restored /opt/pharm_intelligence/backend/data/pharm_intelligence.db
-   mv /opt/pharm_intelligence/backend/data/pharm_intelligence.db.restored /opt/pharm_intelligence/backend/data/pharm_intelligence.db
+   litestream restore -config /etc/litestream.yml -o /opt/pharmRadar/backend/data/pharm_intelligence.db.restored /opt/pharmRadar/backend/data/pharm_intelligence.db
+   mv /opt/pharmRadar/backend/data/pharm_intelligence.db.restored /opt/pharmRadar/backend/data/pharm_intelligence.db
    sudo systemctl start pharmradar-backend
    ```
 
