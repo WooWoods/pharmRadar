@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Search, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,7 @@ import {
   TableSkeleton,
 } from '../components/ui/AsyncState';
 import { getSeverityVariant, type BadgeVariant } from '../components/ui/statusVariants';
-import { useAiddPapers, useRadarEvents } from '../hooks/usePharmQueries';
+import { prefetchAiddPapers, useAiddPapers, useRadarEvents } from '../hooks/usePharmQueries';
 import { formatDate, formatNumber, getEventTypeLabel } from '../i18n/formatters';
 import { useLocale } from '../i18n/localeContext';
 import type { AiddPaperOut, RdEventSummary } from '../types/api';
@@ -148,6 +149,7 @@ function getScoreVariant(score: number): BadgeVariant {
 export function AiddFrontierPage() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ActiveTab>('papers');
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -182,6 +184,49 @@ export function AiddFrontierPage() {
     aiPharmaOnly: true,
     limit: 30,
   });
+
+  useEffect(() => {
+    if (!papersQuery.isSuccess) return;
+    let idleId: number | null = null;
+    const prewarm = () => {
+      for (const key of SOURCE_GROUP_KEYS) {
+        if (key === sourceGroup) continue;
+        prefetchAiddPapers(queryClient, locale, {
+          q: debouncedQ || undefined,
+          subtopic: subtopic || undefined,
+          sourceGroup: key || undefined,
+          isPreprint: isPreprintParam,
+          oncologyOnly,
+          sort: sortMode,
+          limit: 50,
+        });
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(prewarm);
+      } else {
+        prewarm();
+      }
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [
+    papersQuery.isSuccess,
+    queryClient,
+    locale,
+    debouncedQ,
+    subtopic,
+    sourceGroup,
+    isPreprintParam,
+    oncologyOnly,
+    sortMode,
+  ]);
 
   const subtopicCountMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -267,6 +312,17 @@ export function AiddFrontierPage() {
             <button
               type="button"
               onClick={() => setSubtopic('')}
+              onMouseEnter={() =>
+                prefetchAiddPapers(queryClient, locale, {
+                  q: debouncedQ || undefined,
+                  subtopic: undefined,
+                  sourceGroup: sourceGroup || undefined,
+                  isPreprint: isPreprintParam,
+                  oncologyOnly,
+                  sort: sortMode,
+                  limit: 50,
+                })
+              }
               className={`px-2.5 py-1 rounded-full text-[12px] font-medium border transition-colors duration-150 ease-out ${
                 subtopic === ''
                   ? 'bg-deep-teal text-on-deep-teal border-deep-teal'
@@ -283,6 +339,17 @@ export function AiddFrontierPage() {
                   key={key}
                   type="button"
                   onClick={() => setSubtopic(active ? '' : key)}
+                  onMouseEnter={() =>
+                    prefetchAiddPapers(queryClient, locale, {
+                      q: debouncedQ || undefined,
+                      subtopic: active ? undefined : key,
+                      sourceGroup: sourceGroup || undefined,
+                      isPreprint: isPreprintParam,
+                      oncologyOnly,
+                      sort: sortMode,
+                      limit: 50,
+                    })
+                  }
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium border transition-colors duration-150 ease-out ${
                     active
                       ? 'bg-deep-teal text-on-deep-teal border-deep-teal'
@@ -336,6 +403,28 @@ export function AiddFrontierPage() {
                   key={key || 'all'}
                   type="button"
                   onClick={() => setSourceGroup(key)}
+                  onMouseEnter={() =>
+                    prefetchAiddPapers(queryClient, locale, {
+                      q: debouncedQ || undefined,
+                      subtopic: subtopic || undefined,
+                      sourceGroup: key || undefined,
+                      isPreprint: isPreprintParam,
+                      oncologyOnly,
+                      sort: sortMode,
+                      limit: 50,
+                    })
+                  }
+                  onFocus={() =>
+                    prefetchAiddPapers(queryClient, locale, {
+                      q: debouncedQ || undefined,
+                      subtopic: subtopic || undefined,
+                      sourceGroup: key || undefined,
+                      isPreprint: isPreprintParam,
+                      oncologyOnly,
+                      sort: sortMode,
+                      limit: 50,
+                    })
+                  }
                   className={`px-2.5 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
                     sourceGroup === key
                       ? 'bg-deep-teal text-on-deep-teal'

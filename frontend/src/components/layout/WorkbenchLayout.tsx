@@ -18,10 +18,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink } from 'react-router-dom';
-import { useAdminAuth, useAdminLogoutMutation, useHealth } from '../../hooks/usePharmQueries';
+import { prefetchRouteData, useAdminAuth, useAdminLogoutMutation, useHealth } from '../../hooks/usePharmQueries';
 import { useLocale } from '../../i18n/localeContext';
 import { AgentWorkspaceProvider } from '../agent/workspace';
 import { useAgentWorkspace } from '../agent/workspaceContext';
@@ -111,6 +112,7 @@ function SidebarContent({
 }) {
   const { t } = useTranslation();
   const { locale, toggleLocale } = useLocale();
+  const queryClient = useQueryClient();
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   return (
@@ -137,6 +139,8 @@ function SidebarContent({
                 to={item.to}
                 end={item.end}
                 onClick={onNavigate}
+                onMouseEnter={() => prefetchRouteData(queryClient, item.to, locale)}
+                onFocus={() => prefetchRouteData(queryClient, item.to, locale)}
                 className={({ isActive }) =>
                   `flex items-center gap-2 px-2.5 py-2 rounded text-[13px] font-medium transition-colors duration-150 ease-out ${
                     isActive

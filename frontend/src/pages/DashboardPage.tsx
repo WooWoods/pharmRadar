@@ -1,21 +1,45 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { BarChart3, FileDown, FlaskConical, Target } from 'lucide-react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import { getSeverityVariant } from '../components/ui/statusVariants';
-import { useAdminAuth, useDashboardOverview } from '../hooks/usePharmQueries';
+import { prefetchCoreRoutes, prefetchRouteData, useAdminAuth, useDashboardOverview } from '../hooks/usePharmQueries';
 import { formatDate, formatNumber, getEventTypeLabel, getModalityLabel } from '../i18n/formatters';
 import { useLocale } from '../i18n/localeContext';
 
 export function DashboardPage() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const queryClient = useQueryClient();
   const overviewQuery = useDashboardOverview();
   const adminAuthQuery = useAdminAuth();
   const isAdmin = Boolean(adminAuthQuery.data?.authenticated && adminAuthQuery.data?.role === 'admin');
   const data = overviewQuery.data;
+
+  useEffect(() => {
+    if (!overviewQuery.isSuccess) return;
+    let idleId: number | null = null;
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => {
+          prefetchCoreRoutes(queryClient, locale);
+        });
+      } else {
+        prefetchCoreRoutes(queryClient, locale);
+      }
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [overviewQuery.isSuccess, queryClient, locale]);
 
   const totalPhaseCount = Math.max(
     (data?.phase_dist ?? []).reduce((acc, item) => acc + item.value, 0),
@@ -60,6 +84,7 @@ export function DashboardPage() {
             <Link
               key={item.label}
               to={item.to}
+              onMouseEnter={() => prefetchRouteData(queryClient, item.to, locale)}
               className="p-4 flex flex-col gap-1 hover:bg-lab-canvas transition-colors duration-150 ease-out"
             >
               <span className="text-[12px] font-medium text-slate-muted">{item.label}</span>

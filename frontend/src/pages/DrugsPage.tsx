@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Download, FileDown, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +13,7 @@ import {
   TableSkeleton,
 } from '../components/ui/AsyncState';
 import { getPhaseVariant } from '../components/ui/statusVariants';
-import { type DrugScope, type DrugSortBy, useDrugDetail, useDrugs } from '../hooks/usePharmQueries';
+import { type DrugScope, type DrugSortBy, prefetchDrugs, useDrugDetail, useDrugs } from '../hooks/usePharmQueries';
 import { formatNumber, getModalityLabel, getPhaseLabel } from '../i18n/formatters';
 import { useLocale } from '../i18n/localeContext';
 
@@ -37,6 +38,7 @@ function resolveInitialSort(params: URLSearchParams): DrugSortBy {
 export function DrugsPage() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const [rawSearch, setRawSearch] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -97,6 +99,52 @@ export function DrugsPage() {
     limit: PAGE_SIZE,
     offset,
   });
+
+  useEffect(() => {
+    if (!drugsQuery.isSuccess) return;
+    let idleId: number | null = null;
+    const prewarm = () => {
+      for (const sc of VALID_SCOPES) {
+        if (sc === scope) continue;
+        prefetchDrugs(queryClient, locale, {
+          q: debouncedQuery || undefined,
+          modality: modalityFilter || undefined,
+          phase: phaseFilter || undefined,
+          target: targetFilter.trim() || undefined,
+          aiPharmaOnly,
+          scope: sc,
+          sortBy,
+          limit: PAGE_SIZE,
+          offset: 0,
+        });
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(prewarm);
+      } else {
+        prewarm();
+      }
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [
+    drugsQuery.isSuccess,
+    queryClient,
+    locale,
+    debouncedQuery,
+    modalityFilter,
+    phaseFilter,
+    targetFilter,
+    aiPharmaOnly,
+    scope,
+    sortBy,
+  ]);
 
   const items = drugsQuery.data?.items ?? [];
   const activeDrugId = selectedDrugId ?? items[0]?.id ?? null;
@@ -166,6 +214,32 @@ export function DrugsPage() {
                 type="button"
                 aria-pressed={scope === sc}
                 onClick={() => setScope(sc)}
+                onMouseEnter={() =>
+                  prefetchDrugs(queryClient, locale, {
+                    q: debouncedQuery || undefined,
+                    modality: modalityFilter || undefined,
+                    phase: phaseFilter || undefined,
+                    target: targetFilter.trim() || undefined,
+                    aiPharmaOnly,
+                    scope: sc,
+                    sortBy,
+                    limit: PAGE_SIZE,
+                    offset: 0,
+                  })
+                }
+                onFocus={() =>
+                  prefetchDrugs(queryClient, locale, {
+                    q: debouncedQuery || undefined,
+                    modality: modalityFilter || undefined,
+                    phase: phaseFilter || undefined,
+                    target: targetFilter.trim() || undefined,
+                    aiPharmaOnly,
+                    scope: sc,
+                    sortBy,
+                    limit: PAGE_SIZE,
+                    offset: 0,
+                  })
+                }
                 className={`px-3 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
                   scope === sc
                     ? 'bg-deep-teal text-on-deep-teal'

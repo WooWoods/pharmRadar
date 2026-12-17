@@ -36,7 +36,7 @@ function errorResponse(status: number, body: unknown): FakeResponse {
 function mockFetch(implementation: (url: string, init: RequestInit) => FakeResponse) {
   const fetchMock = vi.fn((url: string | URL | Request, init?: RequestInit) => {
     const target = String(url);
-    if (target === '/api/v1/chat/status') {
+    if (target.startsWith('/api/v1/chat/status')) {
       return Promise.resolve({
         ok: true,
         status: 200,

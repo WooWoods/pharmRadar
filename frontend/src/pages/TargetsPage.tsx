@@ -1,11 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Search, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
 import type { BadgeVariant } from '../components/ui/statusVariants';
-import { useTargets } from '../hooks/usePharmQueries';
+import { prefetchTargets, useTargets } from '../hooks/usePharmQueries';
 import { formatNumber, getModalityLabel, getPhaseLabel } from '../i18n/formatters';
 import { useLocale } from '../i18n/localeContext';
 import type { TargetSummary } from '../types/api';
@@ -36,17 +37,48 @@ function formatScore(score: number | null | undefined): string {
 export function TargetsPage() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const queryClient = useQueryClient();
   const [searchText, setSearchText] = useState('');
   const [tractability, setTractability] = useState<string>('ALL');
   const [enrichedOnly, setEnrichedOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  const { data, isLoading, isError, error, refetch } = useTargets({
+  const { data, isLoading, isError, isSuccess, error, refetch } = useTargets({
     q: searchText.trim() || undefined,
     tractability,
     enrichedOnly,
     limit: 50,
   });
+
+  useEffect(() => {
+    if (!isSuccess) return;
+    let idleId: number | null = null;
+    const prewarm = () => {
+      for (const id of TRACTABILITY_IDS) {
+        if (id === tractability) continue;
+        prefetchTargets(queryClient, locale, {
+          q: searchText.trim() || undefined,
+          tractability: id,
+          enrichedOnly,
+          limit: 50,
+        });
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(prewarm);
+      } else {
+        prewarm();
+      }
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [isSuccess, queryClient, locale, searchText, tractability, enrichedOnly]);
 
   const items = data?.items ?? [];
   const selectedTarget: TargetSummary | null =
@@ -95,6 +127,22 @@ export function TargetsPage() {
                 key={id}
                 type="button"
                 onClick={() => setTractability(id)}
+                onMouseEnter={() =>
+                  prefetchTargets(queryClient, locale, {
+                    q: searchText.trim() || undefined,
+                    tractability: id,
+                    enrichedOnly,
+                    limit: 50,
+                  })
+                }
+                onFocus={() =>
+                  prefetchTargets(queryClient, locale, {
+                    q: searchText.trim() || undefined,
+                    tractability: id,
+                    enrichedOnly,
+                    limit: 50,
+                  })
+                }
                 className={`px-2.5 py-1 rounded-sm text-[12px] font-medium transition-colors duration-150 ease-out ${
                   tractability === id
                     ? 'bg-deep-teal text-on-deep-teal'

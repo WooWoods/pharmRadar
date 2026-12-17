@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiSend } from '../api/client';
-import { useLocale } from '../i18n/localeContext';
+import { type Locale, useLocale } from '../i18n/localeContext';
 import {
   AdminAuthStatusResponseSchema,
   AdminOverviewResponseSchema,
@@ -92,6 +92,7 @@ export function useDrugs(params: DrugListParams = {}) {
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -126,6 +127,7 @@ export function useTrials(params: TrialListParams = {}) {
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -156,6 +158,7 @@ export function useApprovals(params: ApprovalListParams = {}) {
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -189,6 +192,7 @@ export function useRadarEvents(params: RadarEventsParams = {}) {
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -212,6 +216,7 @@ export function useEvidence(params: EvidenceListParams = {}) {
         limit: params.limit ?? 30,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -351,6 +356,7 @@ export function useTargets(params: TargetListParams = {}) {
         limit: params.limit ?? 50,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -382,6 +388,7 @@ export function useAiddPapers(params: AiddPapersParams = {}) {
         limit: params.limit ?? 30,
         offset: params.offset ?? 0,
       }),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -493,5 +500,299 @@ export function useUpdateEventTranslationMutation() {
       void queryClient.invalidateQueries({ queryKey: ['radar-events'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard-overview'] });
     },
+  });
+}
+
+const PREFETCH_STALE_TIME_MS = 5 * 60_000;
+
+export const CORE_PREFETCH_ROUTES = [
+  '/drugs',
+  '/trials',
+  '/targets',
+  '/radar',
+  '/evidence',
+  '/approvals',
+  '/aidd',
+] as const;
+
+export function prefetchRouteData(queryClient: QueryClient, routePath: string, locale: Locale): void {
+  const path = routePath.split('?')[0];
+  switch (path) {
+    case '/':
+      void queryClient.prefetchQuery({
+        queryKey: ['dashboard-overview', locale],
+        queryFn: () => apiGet('/api/v1/dashboard/overview', DashboardOverviewResponseSchema),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/drugs':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'drugs',
+          locale,
+          {
+            q: undefined,
+            modality: undefined,
+            phase: undefined,
+            target: undefined,
+            aiPharmaOnly: false,
+            scope: 'pipeline',
+            sortBy: 'activity',
+            limit: 60,
+            offset: 0,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/drugs', DrugListResponseSchema, {
+            scope: 'pipeline',
+            sort_by: 'activity',
+            limit: 60,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/trials':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'trials',
+          locale,
+          {
+            q: undefined,
+            phase: undefined,
+            overallStatus: undefined,
+            hasResults: undefined,
+            limit: 60,
+            offset: 0,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/trials', TrialListResponseSchema, {
+            limit: 60,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/radar':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'radar-events',
+          locale,
+          {
+            eventType: undefined,
+            severity: undefined,
+            evidenceTier: undefined,
+            riskOnly: false,
+            aiPharmaOnly: false,
+            q: undefined,
+            limit: 50,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/intelligence/events', RdEventListResponseSchema, {
+            limit: 50,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/targets':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'targets',
+          locale,
+          {
+            q: undefined,
+            tractability: 'ALL',
+            enrichedOnly: false,
+            limit: 50,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/targets', TargetListResponseSchema, {
+            limit: 50,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/approvals':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'approvals',
+          locale,
+          {
+            agency: undefined,
+            limit: 50,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/approvals', ApprovalListResponseSchema, {
+            limit: 50,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/evidence':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'evidence',
+          locale,
+          {
+            q: undefined,
+            docType: undefined,
+            isPreprint: undefined,
+            limit: 30,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/evidence', EvidenceListResponseSchema, {
+            limit: 30,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: ['clinical-results', locale, 30],
+        queryFn: () =>
+          apiGet('/api/v1/evidence/clinical-results', ClinicalResultListResponseSchema, {
+            limit: 30,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    case '/aidd':
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'aidd-papers',
+          locale,
+          {
+            q: undefined,
+            subtopic: undefined,
+            sourceGroup: undefined,
+            isPreprint: undefined,
+            oncologyOnly: false,
+            sort: 'score',
+            limit: 50,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/intelligence/aidd-papers', AiddPaperListResponseSchema, {
+            sort: 'score',
+            limit: 50,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: [
+          'radar-events',
+          locale,
+          {
+            aiPharmaOnly: true,
+            limit: 30,
+          },
+        ],
+        queryFn: () =>
+          apiGet('/api/v1/intelligence/events', RdEventListResponseSchema, {
+            ai_pharma_only: true,
+            limit: 30,
+            offset: 0,
+          }),
+        staleTime: PREFETCH_STALE_TIME_MS,
+      });
+      return;
+    default:
+      return;
+  }
+}
+
+export function prefetchCoreRoutes(queryClient: QueryClient, locale: Locale): void {
+  for (const routePath of CORE_PREFETCH_ROUTES) {
+    prefetchRouteData(queryClient, routePath, locale);
+  }
+}
+
+export function prefetchDrugs(queryClient: QueryClient, locale: Locale, params: DrugListParams): void {
+  void queryClient.prefetchQuery({
+    queryKey: ['drugs', locale, params],
+    queryFn: () =>
+      apiGet('/api/v1/drugs', DrugListResponseSchema, {
+        q: params.q,
+        modality: params.modality,
+        phase: params.phase,
+        target: params.target,
+        review_status: params.reviewStatus,
+        ai_pharma_only: params.aiPharmaOnly ? true : undefined,
+        scope: params.scope,
+        sort_by: params.sortBy,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+    staleTime: PREFETCH_STALE_TIME_MS,
+  });
+}
+
+export function prefetchAiddPapers(
+  queryClient: QueryClient,
+  locale: Locale,
+  params: AiddPapersParams,
+): void {
+  void queryClient.prefetchQuery({
+    queryKey: ['aidd-papers', locale, params],
+    queryFn: () =>
+      apiGet('/api/v1/intelligence/aidd-papers', AiddPaperListResponseSchema, {
+        q: params.q,
+        subtopic: params.subtopic,
+        source_group: params.sourceGroup,
+        is_preprint: params.isPreprint,
+        oncology_only: params.oncologyOnly ? true : undefined,
+        min_score: params.minScore,
+        sort: params.sort ?? 'score',
+        limit: params.limit ?? 30,
+        offset: params.offset ?? 0,
+      }),
+    staleTime: PREFETCH_STALE_TIME_MS,
+  });
+}
+
+export function prefetchTargets(
+  queryClient: QueryClient,
+  locale: Locale,
+  params: TargetListParams,
+): void {
+  void queryClient.prefetchQuery({
+    queryKey: ['targets', locale, params],
+    queryFn: () =>
+      apiGet('/api/v1/targets', TargetListResponseSchema, {
+        q: params.q,
+        tractability:
+          params.tractability && params.tractability !== 'ALL' ? params.tractability : undefined,
+        ttd_status: params.ttdStatus,
+        enriched_only: params.enrichedOnly ? true : undefined,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+    staleTime: PREFETCH_STALE_TIME_MS,
+  });
+}
+
+export function prefetchApprovals(
+  queryClient: QueryClient,
+  locale: Locale,
+  params: ApprovalListParams,
+): void {
+  void queryClient.prefetchQuery({
+    queryKey: ['approvals', locale, params],
+    queryFn: () =>
+      apiGet('/api/v1/approvals', ApprovalListResponseSchema, {
+        agency: params.agency,
+        drug_id: params.drugId,
+        limit: params.limit ?? 50,
+        offset: params.offset ?? 0,
+      }),
+    staleTime: PREFETCH_STALE_TIME_MS,
   });
 }

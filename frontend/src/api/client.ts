@@ -77,12 +77,16 @@ export async function apiGet<T>(
   schema: ZodType<T, ZodTypeDef, unknown>,
   params?: QueryParams,
 ): Promise<T> {
-  const url = buildQueryUrl(path, params);
+  const locale = getStoredLocale();
+  const queryParams: QueryParams | undefined = path.startsWith('/api/v1/')
+    ? { ...params, _lang: locale }
+    : params;
+  const url = buildQueryUrl(path, queryParams);
   const response = await fetch(url, {
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
-      'Accept-Language': getStoredLocale(),
+      'Accept-Language': locale,
     },
   });
 

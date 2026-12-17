@@ -226,3 +226,52 @@ wrangler pages deploy dist --project-name pharmradar --branch main
    确认响应头包含 `Access-Control-Allow-Origin: https://pharmradar.pages.dev`。
 3. **前端页面与导出下载**：打开 Pages 域名，确认首页、`/drugs`、`/trials` 直接访问与刷新无 404，点击「下载情报周报」「导出档案」正常指向 `https://api.yourdomain.com/api/v1/...`。
 4. **R2 备份确认**：在 Cloudflare R2 桶 `pharmradar-backup` 中看到 `sqlite/pharm_intelligence.db`（Litestream）或快照文件，并确认 VPS 磁盘余量充足（`df -h`）。
+
+---
+
+## 六、EC2 同源全栈 + GitHub Actions CI/CD 自动化部署
+
+> 适用于生产环境统一部署在同一台 EC2（`/opt/pharmRadar`）的场景：Nginx 托管前端静态产物并反代 `/api/` 与 `/health` 到本机 `127.0.0.1:8000`，由 GitHub Actions 在云端 Runner 完成测试与前端编译后通过 SSH `rsync` 发布，避免 2C2G 机器运行 `vite build` 引发 OOM。
+
+### 1. 目录结构与 Nginx 同源配置
+
+- 生产目录：`/opt/pharmRadar`
+  - 前端产物：`/opt/pharmRadar/frontend/dist`
+  - 后端服务：`/opt/pharmRadar/backend`（`.env`、`.venv`、`data/*.db*` 均保留在 EC2 本机，CI 仅白名单同步代码与迁移脚本）
+- Nginx 配置模板：[pharmradar-all-in-one.conf](../deploy/nginx/pharmradar-all-in-one.conf)
+- Systemd 服务模板：[pharmradar-backend.service](../deploy/systemd/pharmradar-backend.service)
+- 自动化工作流：[.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml)（触发分支：`deploy`）
+- 后端部署脚本：[deploy-backend.sh](../deploy/scripts/deploy-backend.sh)
+
+### 2. EC2 一次性初始化
+
+1. **生成专用 Deploy SSH 密钥**（建议在 EC2 或本机生成专用于 CI 的 Ed25519 密钥对，将公钥追加到 `pharmradar` 用户的 `authorized_keys`）：
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-pharmradar" -f ~/.ssh/pharmradar_deploy -N ""
+   sudo install -d -m 700 -o pharmradar -g pharmradar /home/pharmradar/.ssh
+   sudo tee -a /home/pharmradar/.ssh/authorized_keys < ~/.ssh/pharmradar_deploy.pub >/dev/null
+   sudo chown pharmradar:pharmradar /home/pharmradar/.ssh/authorized_keys
+   sudo chmod 600 /home/pharmradar/.ssh/authorized_keys
+   ```
+2. **配置最小权限 `sudoers`**（允许 `pharmradar` 无密码重启/查看后端服务；Ubuntu 22.04/24.04 下 `/bin` 为 `/usr/bin` 软链，建议同时兼容 `/usr/bin/systemctl` 与 `/bin/systemctl`）：
+   ```bash
+   echo 'pharmradar ALL=(root) NOPASSWD: /usr/bin/systemctl restart pharmradar-backend, /usr/bin/systemctl status pharmradar-backend, /bin/systemctl restart pharmradar-backend, /bin/systemctl status pharmradar-backend' | sudo tee /etc/sudoers.d/pharmradar-deploy >/dev/null
+   sudo chmod 440 /etc/sudoers.d/pharmradar-deploy
+   sudo visudo -cf /etc/sudoers.d/pharmradar-deploy
+   ```
+3. **确认目录归属**：
+   ```bash
+   sudo chown -R pharmradar:pharmradar /opt/pharmRadar
+   ```
+
+### 3. GitHub 仓库 Secrets 与 Variables 配置
+
+在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中添加：
+
+- **Repository secrets**：
+  - `EC2_HOST`：EC2 公网 IP（如 `32.237.76.52`）
+  - `EC2_USER`：`pharmradar`
+  - `EC2_SSH_KEY`：`~/.ssh/pharmradar_deploy` 私钥全文
+  - `EC2_SSH_PORT`：`22`（可选，默认 `22`）
+- **Repository variables**：
+  - `VITE_GA_MEASUREMENT_ID`：Google Analytics Measurement ID（如 `G-NY87NWNRCX`）

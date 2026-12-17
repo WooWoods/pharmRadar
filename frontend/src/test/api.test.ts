@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiGet, apiSend, buildApiUrl, buildQueryUrl } from '../api/client';
+import { LOCALE_STORAGE_KEY } from '../i18n/localeContext';
 import {
   DashboardOverviewResponseSchema,
   DrugListResponseSchema,
@@ -9,6 +10,7 @@ import {
 
 describe('API client and Zod schemas', () => {
   afterEach(() => {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -56,12 +58,29 @@ describe('API client and Zod schemas', () => {
     expect(data.total).toBe(1);
     expect(data.items[0].canonical_name).toBe('DS-8201');
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/drugs?q=DS-8201',
+      '/api/v1/drugs?q=DS-8201&_lang=zh',
       expect.objectContaining({
         headers: expect.objectContaining({ Accept: 'application/json', 'Accept-Language': 'zh' }),
       }),
     );
     vi.unstubAllGlobals();
+  });
+
+  it('appends _lang=en for /api/v1 requests when locale is en', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ total: 0, items: [] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await apiGet('/api/v1/drugs', DrugListResponseSchema, { limit: 20 });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/drugs?limit=20&_lang=en',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Accept: 'application/json', 'Accept-Language': 'en' }),
+      }),
+    );
   });
 
   it('parses DashboardOverviewResponse and posts JSON payloads via apiSend', async () => {

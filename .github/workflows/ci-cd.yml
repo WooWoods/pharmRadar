@@ -1,0 +1,179 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - deploy
+  pull_request:
+    branches:
+      - deploy
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend-ci:
+    name: Backend CI (ruff + pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Lint with ruff
+        run: uv run ruff check src tests
+
+      - name: Run pytest
+        run: uv run pytest
+
+  frontend-ci:
+    name: Frontend CI (typecheck + lint + test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Run tests
+        run: pnpm test -- --run
+
+      - name: Build production bundle
+        env:
+          VITE_API_BASE_URL: ""
+          VITE_GA_MEASUREMENT_ID: ${{ vars.VITE_GA_MEASUREMENT_ID }}
+        run: pnpm build
+
+      - name: Upload frontend dist artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to EC2
+    runs-on: ubuntu-latest
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download frontend dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Validate secrets and configure SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_SSH_PORT: ${{ secrets.EC2_SSH_PORT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EC2_HOST}" ] || [ -z "${EC2_USER}" ] || [ -z "${EC2_SSH_KEY}" ]; then
+            echo "Error: Missing required GitHub Secrets (EC2_HOST, EC2_USER, EC2_SSH_KEY)." >&2
+            exit 1
+          fi
+          SSH_PORT="${EC2_SSH_PORT:-22}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${EC2_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${SSH_PORT}" -H "${EC2_HOST}" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          echo "SSH_PORT=${SSH_PORT}" >> "$GITHUB_ENV"
+
+      - name: Prepare remote directories on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" "${EC2_USER}@${EC2_HOST}" \
+            "mkdir -p /opt/pharmRadar/frontend/dist /opt/pharmRadar/backend/src /opt/pharmRadar/backend/migrations /opt/pharmRadar/backend/config /opt/pharmRadar/backend/scripts /opt/pharmRadar/backend/templates /opt/pharmRadar/backend/data/glossary /opt/pharmRadar/deploy"
+
+      - name: Sync frontend dist (two-step zero-404)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          SSH_CMD="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT}"
+          rsync -az -e "${SSH_CMD}" frontend/dist/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/frontend/dist/"
+          rsync -az --delete -e "${SSH_CMD}" frontend/dist/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/frontend/dist/"
+
+      - name: Sync backend code and deploy scripts (whitelist)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          SSH_CMD="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT}"
+          rsync -az --delete -e "${SSH_CMD}" backend/src/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/src/"
+          rsync -az --delete -e "${SSH_CMD}" backend/migrations/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/migrations/"
+          rsync -az --delete -e "${SSH_CMD}" backend/config/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/config/"
+          rsync -az --delete -e "${SSH_CMD}" backend/scripts/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/scripts/"
+          rsync -az --delete -e "${SSH_CMD}" backend/templates/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/templates/"
+          rsync -az --delete -e "${SSH_CMD}" backend/data/glossary/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/data/glossary/"
+          rsync -az -e "${SSH_CMD}" backend/pyproject.toml backend/uv.lock backend/alembic.ini "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/backend/"
+          rsync -az --delete -e "${SSH_CMD}" deploy/ "${EC2_USER}@${EC2_HOST}:/opt/pharmRadar/deploy/"
+
+      - name: Deploy backend and restart systemd service
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -p "${SSH_PORT}" "${EC2_USER}@${EC2_HOST}" \
+            "chmod +x /opt/pharmRadar/deploy/scripts/deploy-backend.sh && /opt/pharmRadar/deploy/scripts/deploy-backend.sh"
+
+      - name: Public smoke test
+        run: |
+          set -euo pipefail
+          curl -fsS -A "Mozilla/5.0" https://pharmperspectives.com/health
+          echo ""

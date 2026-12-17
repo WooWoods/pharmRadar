@@ -1,17 +1,21 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileDown } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { buildQueryUrl } from '../api/client';
 import { WorkbenchLayout } from '../components/layout/WorkbenchLayout';
 import { EmptyState, ErrorState, StatusBadge, TableSkeleton } from '../components/ui/AsyncState';
-import { useApprovals } from '../hooks/usePharmQueries';
+import { prefetchApprovals, useApprovals } from '../hooks/usePharmQueries';
 import { formatDate, formatNumber } from '../i18n/formatters';
 import { useLocale } from '../i18n/localeContext';
+
+const AGENCY_VALUES = ['', 'FDA', 'EMA', 'NMPA', 'PMDA'] as const;
 
 export function ApprovalsReportsPage() {
   const { t } = useTranslation();
   const { locale } = useLocale();
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'approvals' | 'reports' | 'watchlist'>('approvals');
   const [agency, setAgency] = useState<string>('');
   const [reportDays, setReportDays] = useState<number>(7);
@@ -21,6 +25,34 @@ export function ApprovalsReportsPage() {
     agency: agency || undefined,
     limit: 50,
   });
+
+  useEffect(() => {
+    if (!approvalsQuery.isSuccess) return;
+    let idleId: number | null = null;
+    const prewarm = () => {
+      for (const value of AGENCY_VALUES) {
+        if (value === agency) continue;
+        prefetchApprovals(queryClient, locale, {
+          agency: value || undefined,
+          limit: 50,
+        });
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(prewarm);
+      } else {
+        prewarm();
+      }
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [approvalsQuery.isSuccess, queryClient, locale, agency]);
 
   const watchlist = [
     {
@@ -125,6 +157,18 @@ export function ApprovalsReportsPage() {
                     key={opt.value || 'all'}
                     type="button"
                     onClick={() => setAgency(opt.value)}
+                    onMouseEnter={() =>
+                      prefetchApprovals(queryClient, locale, {
+                        agency: opt.value || undefined,
+                        limit: 50,
+                      })
+                    }
+                    onFocus={() =>
+                      prefetchApprovals(queryClient, locale, {
+                        agency: opt.value || undefined,
+                        limit: 50,
+                      })
+                    }
                     className={`px-2.5 py-1 rounded-sm text-[12px] font-medium ${
                       agency === opt.value
                         ? 'bg-deep-teal text-on-deep-teal'
